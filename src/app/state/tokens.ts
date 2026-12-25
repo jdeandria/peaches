@@ -25,3 +25,12 @@ export const STARTUP_TIMEOUT_MS = new InjectionToken<number>('STARTUP_TIMEOUT_MS
   providedIn: 'root',
   factory: () => 20_000,
 });
+
+/**
+ * The least time the splash stays up each time it shows (ms), however fast
+ * the session loads: long enough for the dedication to arrive and be read.
+ */
+export const SPLASH_LINGER_MS = new InjectionToken<number>('SPLASH_LINGER_MS', {
+  providedIn: 'root',
+  factory: () => 2_000,
+});

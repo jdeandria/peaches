@@ -151,6 +151,10 @@ content (status text, an error and its retry) goes under the card. The static
 on the page clock so the pulse carries on rather than restarting. Animations
 stop under `prefers-reduced-motion`.
 
+The app root keeps it up for at least `SPLASH_LINGER_MS` (2 s) each time it
+shows, counted from when the static splash painted, so a fast start still
+leaves time to read the dedication.
+
 ```html
 <pch-splash role="status" aria-live="polite">
   <span class="pch-visually-hidden">Loading Peaches</span>

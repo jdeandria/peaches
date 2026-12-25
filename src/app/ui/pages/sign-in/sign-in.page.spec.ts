@@ -7,7 +7,7 @@ import { App } from '../../../app';
 import { routes } from '../../../app.routes';
 import { AuthProvider, AuthService, AuthUser } from '../../../application/auth-service';
 import { DomainError } from '../../../application/errors';
-import { AUTH_SERVICE } from '../../../state/tokens';
+import { AUTH_SERVICE, SPLASH_LINGER_MS } from '../../../state/tokens';
 import { seededBackend, settle, TestBackend } from '../../../../testing/test-app';
 import { SignInPage } from './sign-in.page';
 
@@ -132,6 +132,7 @@ describe('Sign-in journey', () => {
       providers: [
         ...backend.providers,
         { provide: AUTH_SERVICE, useValue: auth },
+        { provide: SPLASH_LINGER_MS, useValue: 0 },
         provideRouter(routes),
         provideServiceWorker('ngsw-worker.js', { enabled: false }),
       ],

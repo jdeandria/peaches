@@ -457,9 +457,12 @@
       <p id="splash-message">Loading Peaches…</p>
     </div>
     <script>
-      document
-        .getElementById('splash')
-        .style.setProperty('--clock', -Math.round(performance.now()) + 'ms');
+      // When the splash went up, on the page clock: its animations run from
+      // navigation, and the app keeps it up long enough to be read (app.ts).
+      (function (splash, now) {
+        splash.style.setProperty('--clock', -now + 'ms');
+        splash.dataset.shownAt = now;
+      })(document.getElementById('splash'), Math.round(performance.now()));
     </script>
     <noscript>Peaches needs JavaScript to run.</noscript>
   </body>
