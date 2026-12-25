@@ -7,8 +7,10 @@ import { App } from '../../../app';
 import { routes } from '../../../app.routes';
 import { AuthProvider, AuthService, AuthUser } from '../../../application/auth-service';
 import { DomainError } from '../../../application/errors';
+import { Pwa } from '../../../state/pwa';
 import { AUTH_SERVICE } from '../../../state/tokens';
 import { seededBackend, settle, TestBackend } from '../../../../testing/test-app';
+import { Installer } from '../../install/installer';
 import { SignInPage } from './sign-in.page';
 
 /** An auth service that starts signed out and signs in with Google. */
@@ -56,7 +58,11 @@ describe('SignInPage', () => {
     auth = fake;
     backend = await seededBackend({ seed: false, signedIn: false });
     TestBed.configureTestingModule({
-      providers: [...backend.providers, { provide: AUTH_SERVICE, useValue: auth }],
+      providers: [
+        ...backend.providers,
+        { provide: AUTH_SERVICE, useValue: auth },
+        provideServiceWorker('ngsw-worker.js', { enabled: false }),
+      ],
     });
   }
 
@@ -75,15 +81,37 @@ describe('SignInPage', () => {
   const buttons = (root: ParentNode) =>
     Array.from(root.querySelectorAll('button .mdc-button__label')).map(text);
 
-  it('shows the brand and only Google sign-in', async () => {
+  it('is the splash, with only Google sign-in under it', async () => {
     await setUp();
     const f = TestBed.createComponent(SignInPage);
     await stable(f);
     const el: HTMLElement = f.nativeElement;
     expect(text(el.querySelector('h1'))).toBe('Peaches');
     expect(text(el)).toContain('Log workouts. Compete with your Crate.');
+    expect(text(el.querySelector('pch-splash .note-name'))).toBe('Stevie');
+    expect(buttons(el.querySelector('pch-splash .action')!)).toEqual(['Continue with Google']);
     expect(buttons(el)).toEqual(['Continue with Google']);
     expect(el.querySelectorAll('input')).toHaveLength(0);
+  });
+
+  it('offers to install the app, out of the way, where it can be installed', async () => {
+    await setUp();
+    const installer = TestBed.inject(Installer);
+    const install = vi.spyOn(installer, 'install').mockReturnValue();
+    const f = TestBed.createComponent(SignInPage);
+    await stable(f);
+    const el: HTMLElement = f.nativeElement;
+    // Not in this browser: it has no way to install.
+    expect(el.querySelector('button.install')).toBeNull();
+
+    TestBed.inject(Pwa).canInstall.set(true);
+    await stable(f);
+    const offer = el.querySelector<HTMLButtonElement>('button.install')!;
+    expect(text(offer)).toContain('Install app');
+    // Beside the splash, not in it: the sign-in button stays the one thing to do.
+    expect(buttons(el.querySelector('pch-splash')!)).toEqual(['Continue with Google']);
+    offer.click();
+    expect(install).toHaveBeenCalled();
   });
 
   it('offers nothing when no provider is available', async () => {
@@ -154,6 +182,9 @@ describe('Sign-in journey', () => {
       )!;
     expect(signIn()).toBeDefined();
     expect(el.querySelector('h1')?.textContent).toBe('Peaches');
+    // Signing in is on the splash itself: one screen, not two.
+    expect(el.querySelectorAll('pch-splash')).toHaveLength(1);
+    expect(el.querySelector('pch-sign-in-page pch-splash .note-name')?.textContent).toBe('Stevie');
 
     auth.failNext = 'Sign in cancelled.';
     signIn().click();
@@ -166,6 +197,7 @@ describe('Sign-in journey', () => {
     expect(auth.attempts).toBe(2);
     expect(router.url).toBe('/');
     expect(el.querySelector('h1')?.textContent).toBe('Plan');
+    expect(el.querySelector('pch-splash')).toBeNull();
     const peach = await backend.container.peaches.getById('u1');
     expect(peach?.displayName).toBe('Uma');
     expect(peach?.email).toBe('uma@example.com');
@@ -175,5 +207,6 @@ describe('Sign-in journey', () => {
     await stable();
     expect(router.url).toBe('/sign-in');
     expect(signIn()).toBeDefined();
+    expect(el.querySelectorAll('pch-splash')).toHaveLength(1);
   });
 });

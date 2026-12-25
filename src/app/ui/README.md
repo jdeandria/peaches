@@ -142,19 +142,38 @@ Inputs: `variant: 'elevated' | 'filled' | 'outlined'` (default `elevated`),
 
 ### `pch-splash` — `Splash`
 
-The full-screen loading/error splash used by the app root: a peach pulsing
-slowly in a warm glow, greyed-out peaches (`SPLASH_FLOATERS`) drifting behind
-it, and a small M3 elevated name card (tonal heart icon, supporting line,
-the name as headline) with the dedication. Projected
-content (status text, an error and its retry) goes under the card. The static
-`#splash` in `src/index.html` mirrors it so the hand-off is seamless; both run
-on the page clock so the pulse carries on rather than restarting. Animations
-stop under `prefers-reduced-motion`.
+The one screen before the app, used by the app root while the session loads
+(or fails to) and by the sign-in page, so starting up and signing in look the
+same: a peach pulsing slowly in a warm glow over the name and tagline,
+greyed-out peaches (`SPLASH_FLOATERS`) drifting behind, and at the foot a
+small M3 elevated name card (tonal heart icon, supporting line, the name as
+headline) with the dedication. Projected content (the sign-in button, an
+error and its retry) goes under the tagline, in space that is kept free so
+nothing moves when it arrives. The static `#splash` in `src/index.html`
+mirrors it so the hand-off is seamless; both run on the page clock so the
+pulse carries on rather than restarting. Animations stop under
+`prefers-reduced-motion`.
 
 ```html
-<pch-splash role="status" aria-live="polite">
-  <span class="pch-visually-hidden">Loading Peaches</span>
+<pch-splash>
+  <button matButton="filled" type="button" (click)="signIn()">Continue with Google</button>
 </pch-splash>
+```
+
+### `Installer` and `pch-install-dialog` — `InstallDialog`
+
+`Installer` (`install/installer.ts`) gets the app installed whatever the
+browser: `available()` says whether there is anything to offer (not
+installed, and the browser can), `install()` shows the browser's own prompt
+where there is one and otherwise opens `InstallDialog` with the steps to its
+"Add to Home Screen" or "Add to Dock" command (`INSTALL_GUIDES`, keyed by
+`InstallGuide` from `state/pwa.ts`), and `offerOnce()` suggests it in a
+snackbar one time per device.
+
+```html
+@if (installer.available()) {
+  <button matButton="tonal" type="button" (click)="installer.install()">Install app</button>
+}
 ```
 
 ### `pch-list-card` — `ListCard`

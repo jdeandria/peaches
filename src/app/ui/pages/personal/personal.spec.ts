@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { DEMO_PEACH_ID } from '../../../data/demo/demo-seeder';
 import { exerciseLogEntry, setLog } from '../../../domain/models/workout-log';
 import { AppState } from '../../../state/app-state';
-import { Pwa } from '../../../state/pwa';
+import { Installer } from '../../install/installer';
 import { APP_VERSION } from '../../../version';
 import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../../../testing/test-app';
 import { PersonalPage } from './personal.page';
@@ -15,14 +15,14 @@ class Blank {}
 
 describe('PersonalPage', () => {
   let backend: TestBackend;
-  const pwa = { canInstall: signal(false), install: vi.fn(async () => true) };
+  const installer = { available: signal(false), install: vi.fn() };
 
   async function render(
     options: { seed?: boolean; signedIn?: boolean; view?: string } = {},
   ): Promise<ComponentFixture<PersonalPage>> {
     backend = await seededBackend({ ...options, routes: [{ path: '**', component: Blank }] });
     TestBed.configureTestingModule({
-      providers: [...backend.providers, { provide: Pwa, useValue: pwa }],
+      providers: [...backend.providers, { provide: Installer, useValue: installer }],
     });
     const f = TestBed.createComponent(PersonalPage);
     if (options.view) f.componentRef.setInput('view', options.view);
@@ -38,8 +38,8 @@ describe('PersonalPage', () => {
   }
 
   beforeEach(() => {
-    pwa.canInstall.set(false);
-    pwa.install.mockClear();
+    installer.available.set(false);
+    installer.install.mockClear();
   });
 
   const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
@@ -250,7 +250,7 @@ describe('PersonalPage', () => {
     const el: HTMLElement = f.nativeElement;
     expect(sections(el)).toEqual(['Units', 'Account', 'App']);
     expect(text(el)).toContain(`Version ${APP_VERSION}`);
-    // The browser offered no install prompt.
+    // Installed already, or a browser that cannot install.
     expect(text(el)).not.toContain('Install app');
     // Signing out is always there, the demo included.
     expect(text(el.querySelector('button.sign-out'))).toContain('Sign out');
@@ -276,12 +276,12 @@ describe('PersonalPage', () => {
     expect(auth.currentUser).toBeNull();
   });
 
-  it('offers to install the app when the browser allows it', async () => {
+  it('offers to install the app when it can be', async () => {
     const f = await render({ view: 'settings' });
-    pwa.canInstall.set(true);
+    installer.available.set(true);
     await stable(f);
     button(f.nativeElement, 'Install app').click();
-    expect(pwa.install).toHaveBeenCalled();
+    expect(installer.install).toHaveBeenCalled();
   });
 
   it('starts empty for a new Peach', async () => {

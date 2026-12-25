@@ -31,7 +31,7 @@ ui (Angular components)  ──►  state (signals, DI)  ──►  application 
   and clock; `AppState`, which exposes the signed-in Peach's live data as
   signals and gives components `query()` (one-shot, refetched after every
   mutation) and `watch()` (live stream) helpers; router guards; and the
-  `Pwa` service (update and install prompts).
+  `Pwa` service (update prompts, and how this browser installs the app).
 * **ui** is Angular Material (M3) plus in-house Material 3 Expressive
   components. Pages read `AppState` and call services; they never touch
   repositories directly.

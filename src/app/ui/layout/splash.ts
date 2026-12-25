@@ -197,10 +197,12 @@ export const SPLASH_FLOATERS: readonly SplashFloater[] = [
 ];
 
 /**
- * The full-screen splash: a peach pulsing slowly in a warm glow, a field of
- * greyed-out peaches drifting behind it, and a small tonal card with a
- * dedication. Projected content (a status line, an error and its retry)
- * goes under the card.
+ * The one screen before the app: start-up, sign-in and a failed start all
+ * look the same. A peach pulsing slowly in a warm glow over the name, a
+ * field of greyed-out peaches drifting behind, and the dedication on a small
+ * tonal card at the foot. Projected content (the sign-in button, an error
+ * and its retry) goes in the space under the tagline, which is kept free so
+ * nothing moves when it arrives.
  *
  * Mirrors the static `#splash` in `index.html`, which paints before Angular
  * starts. Both run their animations on the page clock (`--pch-splash-clock`
@@ -218,41 +220,94 @@ export const SPLASH_FLOATERS: readonly SplashFloater[] = [
         <span class="floater" [style]="f">🍑</span>
       }
     </div>
-    <div class="hero" aria-hidden="true">
-      <span class="glow"></span>
-      <span class="peach">🍑</span>
-    </div>
-    <pch-card class="note">
-      <span class="note-icon" aria-hidden="true">
-        <svg viewBox="0 -960 960 960">
-          <path
-            d="m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Z"
-          />
-        </svg>
-      </span>
-      <span class="note-text">
-        <span class="note-for">For the gayest &amp; strongest boy</span>
-        <span class="note-name">Stevie</span>
-      </span>
-    </pch-card>
-    <ng-content />
+    <main class="stage">
+      <div class="hero" aria-hidden="true">
+        <span class="glow"></span>
+        <span class="peach">🍑</span>
+      </div>
+      <h1 class="name">Peaches</h1>
+      <p class="tagline">Log workouts. Compete with your Crate.</p>
+      <div class="action"><ng-content /></div>
+    </main>
+    <footer class="foot">
+      <pch-card class="note">
+        <span class="note-icon" aria-hidden="true">
+          <svg viewBox="0 -960 960 960">
+            <path
+              d="m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Z"
+            />
+          </svg>
+        </span>
+        <span class="note-text">
+          <span class="note-for">For the gayest &amp; strongest boy</span>
+          <span class="note-name">Stevie</span>
+        </span>
+      </pch-card>
+    </footer>
   `,
   styles: `
     :host {
       --pch-splash-clock: 0ms;
+      /* The peach gives way on short screens so the button and card fit. */
+      --hero: clamp(104px, 24dvh, 176px);
+      --pad: 24px;
       position: relative;
       isolation: isolate;
       min-height: 100dvh;
       display: grid;
-      place-content: center;
+      grid-template-rows: 1fr auto;
       justify-items: center;
-      gap: 16px;
-      padding: 24px;
+      gap: 24px;
+      padding: var(--pad);
+      padding-bottom: max(var(--pad), env(safe-area-inset-bottom));
       box-sizing: border-box;
       overflow: hidden;
       text-align: center;
       color: var(--mat-sys-on-surface-variant);
       background: var(--mat-sys-surface);
+    }
+    .stage {
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      inline-size: min(320px, 100%);
+    }
+    .name {
+      margin: 8px 0 0;
+      font: var(--mat-sys-display-small);
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: var(--mat-sys-on-surface);
+    }
+    .tagline {
+      margin: 4px 0 0;
+      font: var(--mat-sys-body-large);
+      letter-spacing: var(--mat-sys-body-large-tracking);
+      text-wrap: balance;
+    }
+    /* Kept free while loading, so the button arrives without a jolt. */
+    .action {
+      display: grid;
+      align-content: start;
+      gap: 12px;
+      inline-size: 100%;
+      min-height: 56px;
+      margin-top: 28px;
+    }
+    .foot {
+      display: grid;
+      justify-items: center;
+      inline-size: 100%;
+    }
+    @media (max-height: 500px) {
+      :host {
+        --hero: clamp(64px, 22dvh, 176px);
+        --pad: 16px;
+        gap: 16px;
+      }
+      .action {
+        margin-top: 16px;
+      }
     }
     .field {
       position: absolute;
@@ -280,9 +335,8 @@ export const SPLASH_FLOATERS: readonly SplashFloater[] = [
       position: relative;
       display: grid;
       place-items: center;
-      width: 176px;
-      height: 176px;
-      margin-bottom: 8px;
+      width: var(--hero);
+      height: var(--hero);
     }
     .glow {
       position: absolute;
@@ -298,7 +352,7 @@ export const SPLASH_FLOATERS: readonly SplashFloater[] = [
     }
     .peach {
       position: relative;
-      font-size: 112px;
+      font-size: calc(var(--hero) * 7 / 11);
       line-height: 1;
       transform-origin: 50% 70%;
       animation: pulse 3.2s ease-in-out var(--pch-splash-clock) infinite;

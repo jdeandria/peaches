@@ -147,6 +147,15 @@ History | Gear | Settings** (kept in `?view=`; Gear is `equipment`).
   screen; in the demo, Continue with Google signs back in); **App**:
   install, version.
 
+**Installing.** In a browser tab, Peaches offers to install itself wherever
+the browser can: **Install app** in the corner of the sign-in screen and in
+Settings, and one suggestion (a snackbar) the first time you are in the app.
+Chrome, Edge and other Chromium browsers show their own install prompt;
+Safari, every browser on iPhone and iPad, and Firefox on Android have none,
+so there it shows the three steps to their "Add to Home Screen" (or "Add to
+Dock") command. Nothing is offered once installed, or where the browser
+cannot install (Firefox on desktop).
+
 ## Paths
 
 - **Plan next week**: Plan → Next week → + on a day → pick an exercise, a
