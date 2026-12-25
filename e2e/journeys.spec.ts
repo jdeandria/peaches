@@ -280,6 +280,38 @@ test('signed-out demo signs in from the sign-in page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
 });
 
+test('offers to install where the browser has no install prompt (iPhone)', async ({ browser }) => {
+  const context = await browser.newContext({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    timezoneId: 'UTC',
+    locale: 'en-US',
+  });
+  const page = await context.newPage();
+  await openApp(page, '/?demo=signed-out');
+
+  // On the sign-in screen: Safari cannot be asked to install, so we say how.
+  await page.getByRole('button', { name: 'Install app' }).click();
+  const guide = page.getByRole('dialog', { name: 'Install Peaches' });
+  await expect(guide.getByRole('listitem')).toHaveText([
+    /Tap Share, in the toolbar or under •••/,
+    /Scroll down and tap Add to Home Screen/,
+    /Tap Add/,
+  ]);
+  await guide.getByRole('button', { name: 'Got it' }).click();
+
+  // Once in the app it is suggested one time, and stays in Settings.
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+  await expect(page.getByText('Install Peaches to open it like any other app.')).toBeVisible();
+  await page.goto('/you?view=settings');
+  await expect(page.getByRole('button', { name: /Install app/ })).toBeVisible();
+  await expect(page.getByText('Install Peaches to open it like any other app.')).toBeHidden();
+  await context.close();
+});
+
 test('deep links work on a fresh load, old tabs included', async ({ page }) => {
   await openApp(page, '/you?view=settings');
   await expect(page.getByRole('heading', { name: 'You', level: 1 })).toBeVisible();

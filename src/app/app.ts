@@ -6,6 +6,7 @@ import { filter, map } from 'rxjs';
 
 import { AppState } from './state/app-state';
 import { Pwa } from './state/pwa';
+import { Installer } from './ui/install/installer';
 import { Splash } from './ui/layout/splash';
 
 /**
@@ -58,6 +59,7 @@ import { Splash } from './ui/layout/splash';
 export class App {
   protected readonly state = inject(AppState);
   private readonly router = inject(Router);
+  private readonly installer = inject(Installer);
 
   /** Where the router is, once each navigation has finished. */
   private readonly url = toSignal(
@@ -89,6 +91,12 @@ export class App {
       const onSignIn = this.router.url.startsWith('/sign-in');
       if (status === 'signedOut' && !onSignIn) void this.router.navigateByUrl('/sign-in');
       if (status === 'ready' && onSignIn) void this.router.navigateByUrl('/');
+    });
+
+    // In a browser tab, suggest installing once the Peach is in the app
+    // (the browser may only say it can a little after start-up).
+    effect(() => {
+      if (this.view() === 'page' && this.state.status() === 'ready') this.installer.offerOnce();
     });
   }
 

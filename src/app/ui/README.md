@@ -160,6 +160,22 @@ pulse carries on rather than restarting. Animations stop under
 </pch-splash>
 ```
 
+### `Installer` and `pch-install-dialog` — `InstallDialog`
+
+`Installer` (`install/installer.ts`) gets the app installed whatever the
+browser: `available()` says whether there is anything to offer (not
+installed, and the browser can), `install()` shows the browser's own prompt
+where there is one and otherwise opens `InstallDialog` with the steps to its
+"Add to Home Screen" or "Add to Dock" command (`INSTALL_GUIDES`, keyed by
+`InstallGuide` from `state/pwa.ts`), and `offerOnce()` suggests it in a
+snackbar one time per device.
+
+```html
+@if (installer.available()) {
+  <button matButton="tonal" type="button" (click)="installer.install()">Install app</button>
+}
+```
+
 ### `pch-list-card` — `ListCard`
 
 Input `variant: CardVariant` (default `elevated`). Card with 4px vertical

@@ -14,13 +14,13 @@ import { UnitSystem } from '../../../domain/models/training';
 import { isSubmitted, totalSets, WorkoutLog } from '../../../domain/models/workout-log';
 import { MetricExtractor } from '../../../domain/services/metric-extractor';
 import { AppState } from '../../../state/app-state';
-import { Pwa } from '../../../state/pwa';
 import { APP_VERSION } from '../../../version';
 import { ButtonGroup, ButtonGroupOption } from '../../expressive/button-group';
 import { LoadingIndicator } from '../../expressive/loading-indicator';
 import { ShapedAvatar } from '../../expressive/shaped-avatar';
 import { WavyProgress } from '../../expressive/wavy-progress';
 import { Fmt } from '../../format';
+import { Installer } from '../../install/installer';
 import { Card } from '../../layout/card';
 import { EmptyState } from '../../layout/empty-state';
 import { ListCard } from '../../layout/list-card';
@@ -129,7 +129,7 @@ export class PersonalPage {
   private readonly state = inject(AppState);
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
-  protected readonly pwa = inject(Pwa);
+  protected readonly installer = inject(Installer);
 
   protected readonly version = APP_VERSION;
   protected readonly unitOptions = UNIT_OPTIONS;
@@ -394,10 +394,6 @@ export class PersonalPage {
   async saveUnits(peach: Peach, units: UnitSystem | null): Promise<void> {
     if (units === null || units === peach.units) return;
     await this.state.run((app) => app.peaches.save({ ...peach, units }));
-  }
-
-  protected install(): void {
-    void this.pwa.install();
   }
 
   /** Signs out; the app goes to the sign-in screen. */

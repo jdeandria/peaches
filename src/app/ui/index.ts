@@ -23,4 +23,6 @@ export * from './layout/animated-number';
 export * from './layout/stagger';
 export * from './layout/standings-table';
 export * from './layout/confirm-dialog';
+export * from './install/install-dialog';
+export * from './install/installer';
 export * from './shell/shell';
