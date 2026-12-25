@@ -124,6 +124,10 @@ subtitle is the Season and its week ("Autumn Kick-off · Week 3 of 6"), and
   (a name, how hard it trains and what it likes; up to 7) and swipe one
   left to remove it, with Undo. A bot plays from the next Season, and its
   workouts show in Activity like anyone's (its numbers can't be disputed).
+  The owner also has **Delete Crate** at the foot: it asks first, then the
+  Crate is gone for every Peach in it, its Season ends where it is and its
+  invite code stops working. Everyone keeps their own workouts. There is
+  no Undo.
 
 The **matchup** page leads with the same matchup card (not a link there),
 then how the score adds up (workouts, then plan bonus or penalty), points
@@ -170,6 +174,7 @@ cannot install (Firefox on desktop).
 - **Vote on the rules**: Crates → Season → Rules.
 - **Switch Crates**: Crates → tap the Crate's name.
 - **Invite someone**: Crates → Peaches → Code.
+- **Delete a Crate** (its owner): Crates → Peaches → Delete Crate.
 - **Play without friends**: Crates → Peaches → Add a bot (a few), then
   Season.
 - **Set up your equipment**: You → Gear → Add.

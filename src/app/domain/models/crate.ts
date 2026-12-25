@@ -1,5 +1,6 @@
 import {
   dateTimeFromJson,
+  dateTimeOrNullFromJson,
   dateTimeToJson,
   enumFromJson,
   intFromJson,
@@ -60,6 +61,16 @@ export interface Crate {
    */
   readonly bots: readonly CrateBot[];
   readonly createdAt: Date;
+  /**
+   * When its owner deleted it, or null. A deleted Crate has no active
+   * members, so nothing finds it any more; the record stays so its invite
+   * code is never handed out again and its Seasons still have a Crate.
+   */
+  readonly deletedAt: Date | null;
+}
+
+export function isCrateDeleted(c: Crate): boolean {
+  return c.deletedAt !== null;
 }
 
 export function crateFromJson(json: JsonMap): Crate {
@@ -74,6 +85,7 @@ export function crateFromJson(json: JsonMap): Crate {
     settings: settings ? crateSettingsFromJson(settings) : DEFAULT_CRATE_SETTINGS,
     bots: botsFromJson(json['bots']),
     createdAt: dateTimeFromJson(json['createdAt']),
+    deletedAt: dateTimeOrNullFromJson(json['deletedAt']),
   };
 }
 
@@ -88,6 +100,7 @@ export function crateToJson(c: Crate): JsonMap {
     settings: crateSettingsToJson(c.settings),
     bots: c.bots.map(botToJson),
     createdAt: dateTimeToJson(c.createdAt),
+    deletedAt: c.deletedAt ? dateTimeToJson(c.deletedAt) : null,
   };
 }
 

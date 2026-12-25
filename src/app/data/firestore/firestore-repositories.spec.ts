@@ -127,6 +127,7 @@ function crate(id: string, init: Partial<Crate> = {}): Crate {
     settings: crateSettings(),
     bots: [],
     createdAt: now,
+    deletedAt: null,
     ...init,
   };
 }

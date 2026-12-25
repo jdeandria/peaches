@@ -86,6 +86,10 @@ pch-two-pane,
   color: var(--mat-sys-on-surface-variant);
 }
 
+.delete-crate .icon {
+  color: var(--mat-sys-error);
+}
+
 .description {
   padding-top: 8px;
 }

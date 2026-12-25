@@ -38,6 +38,12 @@ export interface CrateRepository {
   membershipsOf(crateId: string): Promise<CrateMembership[]>;
   membershipsFor(peachId: string): Promise<CrateMembership[]>;
   saveMembership(membership: CrateMembership): Promise<void>;
+  /**
+   * Deletes a Crate for everyone, all at once: stamps it deleted at `at`
+   * and ends every active membership, so no Peach is left in a Crate that
+   * is gone (or out of one that is not).
+   */
+  delete(crateId: string, at: Date): Promise<void>;
   /** Crates in which `peachId` has an active membership, sorted by name. */
   watchCratesFor(peachId: string): Observable<Crate[]>;
 }

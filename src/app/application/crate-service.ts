@@ -18,6 +18,7 @@ import {
   crateSettings,
   DEFAULT_CRATE_SETTINGS,
   isActiveMembership,
+  isCrateDeleted,
 } from '../domain/models/crate';
 import { CrateRepository } from '../domain/repositories';
 import { DomainError } from './errors';
@@ -34,7 +35,7 @@ export interface CreateCrateArgs {
   readonly settings?: CrateSettings;
 }
 
-/** Crate lifecycle: creation, settings, joining and leaving. */
+/** Crate lifecycle: creation, settings, joining, leaving and deleting. */
 export class CrateService {
   constructor(
     private readonly crates: CrateRepository,
@@ -55,6 +56,7 @@ export class CrateService {
       settings: args.settings ?? DEFAULT_CRATE_SETTINGS,
       bots: [],
       createdAt: args.now,
+      deletedAt: null,
     };
     await this.crates.save(crate);
     await this.crates.saveMembership({
@@ -70,7 +72,9 @@ export class CrateService {
   /** Joins (or re-joins) a Crate by invite code. Idempotent for members. */
   async joinByInviteCode(inviteCode: string, peachId: string, now: Date): Promise<Crate> {
     const crate = await this.crates.getByInviteCode(inviteCode);
-    if (!crate) throw new DomainError('No Crate matches that invite code.');
+    if (!crate || isCrateDeleted(crate)) {
+      throw new DomainError('No Crate matches that invite code.');
+    }
     const existing = (await this.crates.membershipsFor(peachId)).find(
       (m) => m.crateId === crate.id,
     );
@@ -97,6 +101,22 @@ export class CrateService {
       throw new DomainError('Owners cannot leave their Crate. Transfer ownership first.');
     }
     await this.crates.saveMembership({ ...membership, status: 'left' });
+  }
+
+  /**
+   * Deletes a Crate for every Peach in it; only its owner can. It leaves
+   * everyone's Crates at once, its Season stops where it is, and its invite
+   * code stops working. Each Peach keeps their own workouts. Deleting one
+   * already deleted does nothing.
+   */
+  async deleteCrate(crateId: string, peachId: string, now: Date): Promise<void> {
+    const crate = await this.crates.getById(crateId);
+    if (!crate) throw new DomainError('Crate not found.');
+    if (crate.ownerPeachId !== peachId) {
+      throw new DomainError('Only the owner can delete a Crate.');
+    }
+    if (isCrateDeleted(crate)) return;
+    await this.crates.delete(crateId, now);
   }
 
   /** Owners and admins change a Crate's settings. */
@@ -186,7 +206,7 @@ export class CrateService {
   /** The Crate, if `peachId` is one of its owners or admins. */
   private async managed(crateId: string, peachId: string, refusal: string): Promise<Crate> {
     const crate = await this.crates.getById(crateId);
-    if (!crate) throw new DomainError('Crate not found.');
+    if (!crate || isCrateDeleted(crate)) throw new DomainError('Crate not found.');
     const membership = (await this.crates.membershipsOf(crateId)).find(
       (m) => m.peachId === peachId && isActiveMembership(m),
     );

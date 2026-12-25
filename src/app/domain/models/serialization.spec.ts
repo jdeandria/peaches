@@ -132,8 +132,15 @@ describe('model JSON round trips', () => {
       settings: crateSettings({ loggingGraceHours: 12 }),
       bots: [],
       createdAt: now,
+      deletedAt: null,
     };
     expect(crateFromJson(viaJson(crateToJson(crate)))).toEqual(crate);
+    // Deleted, and one stored before Crates could be.
+    const deleted: Crate = { ...crate, deletedAt: new Date(now.getTime() + 60_000) };
+    expect(crateFromJson(viaJson(crateToJson(deleted)))).toEqual(deleted);
+    const old = crateToJson(crate);
+    delete old['deletedAt'];
+    expect(crateFromJson(viaJson(old))).toEqual(crate);
   });
 
   it('Crate with bots, one of them removed', () => {
@@ -164,6 +171,7 @@ describe('model JSON round trips', () => {
         },
       ],
       createdAt: now,
+      deletedAt: null,
     };
     expect(crateFromJson(viaJson(crateToJson(crate)))).toEqual(crate);
   });

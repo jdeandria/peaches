@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { Router } from '@angular/router';
 
 import { DEMO_PEACH_ID } from '../../../data/demo/demo-seeder';
 import { LocalDate } from '../../../domain/core/local-date';
@@ -210,7 +211,8 @@ describe('CrateDetailPage', () => {
     let el = await render(crate.id, 'peaches');
     const headings = () =>
       Array.from(el.querySelectorAll('pch-section')).map((h) => h.textContent?.trim());
-    expect(headings()).toEqual(['Invite', 'Peaches', 'Bots']);
+    // The owner's Crate ends with deleting it.
+    expect(headings()).toEqual(['Invite', 'Peaches', 'Bots', 'Crate']);
     expect(el.querySelector('button.add-bot')?.textContent).toContain('Add a bot');
 
     // The dialog offers the next free name, then how it trains and what it likes.
@@ -264,6 +266,76 @@ describe('CrateDetailPage', () => {
   it('says when a Crate does not exist', async () => {
     const el = await render('nope');
     expect(el.textContent).toContain('Crate not found');
+  });
+
+  describe('deleting', () => {
+    const deleteButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('.delete-crate');
+    /** Clicks a button of the dialog on screen. */
+    async function answer(label: string) {
+      const dialog = Array.from(document.querySelectorAll('pch-confirm-dialog')).at(-1)!;
+      Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
+        .find((b) => b.textContent?.trim() === label)!
+        .click();
+      // The answer arrives once the dialog has finished closing.
+      for (let i = 0; i < 40 && dialog.isConnected; i++) await settle(25);
+      await settle();
+      await fixture.whenStable();
+      await settle();
+    }
+
+    afterEach(async () => {
+      TestBed.inject(MatDialog).closeAll();
+      await settle(50);
+    });
+
+    it('only the owner is offered it', async () => {
+      // Ada owns Weekend Warriors; I own Lunch Break Lifters.
+      const warriors = await myCrate(backend, 'Weekend Warriors');
+      let el = await render(warriors.id, 'peaches');
+      expect(deleteButton(el)).toBeNull();
+      const lifters = await myCrate(backend, 'Lunch Break Lifters');
+      el = await render(lifters.id, 'peaches');
+      expect(deleteButton(el)?.textContent).toContain('Delete Crate');
+    });
+
+    it('asks first, saying who and what it takes, and Cancel leaves it be', async () => {
+      const lifters = await myCrate(backend, 'Lunch Break Lifters');
+      const others = (await backend.container.crateService.activeMembers(lifters.id)).length - 1;
+      const el = await render(lifters.id, 'peaches');
+      deleteButton(el)!.click();
+      await settle();
+      const dialog = Array.from(document.querySelectorAll('pch-confirm-dialog')).at(-1)!;
+      expect(others).toBe(1);
+      expect(dialog.querySelector('h2')?.textContent).toBe('Delete Lunch Break Lifters?');
+      expect(dialog.textContent).toContain(
+        'It goes for you and the other Peach in it, and Strength Block 1 ends where it is.',
+      );
+      expect(dialog.textContent).toContain('Everyone keeps their own workouts.');
+      await answer('Cancel');
+      expect((await backend.container.crates.getById(lifters.id))?.deletedAt).toBeNull();
+      expect(await backend.container.crateService.activeMembers(lifters.id)).toHaveLength(
+        others + 1,
+      );
+    });
+
+    it('deletes it for everyone and goes back to the Crates', async () => {
+      const lifters = await myCrate(backend, 'Lunch Break Lifters');
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigateByUrl');
+      const el = await render(lifters.id, 'peaches');
+      deleteButton(el)!.click();
+      await settle();
+      await answer('Delete');
+      expect((await backend.container.crates.getById(lifters.id))?.deletedAt).toEqual(FIXED_NOW);
+      expect(await backend.container.crateService.activeMembers(lifters.id)).toEqual([]);
+      const mine = await firstValueFrom(backend.container.crates.watchCratesFor(DEMO_PEACH_ID));
+      expect(mine.map((c) => c.name)).toEqual(['Weekend Warriors']);
+      expect(document.body.textContent).toContain('Deleted Lunch Break Lifters.');
+      expect(navigate).toHaveBeenCalledWith('/crates');
+
+      // Anyone still holding its link finds nothing there.
+      expect((await render(lifters.id)).textContent).toContain('Crate not found');
+    });
   });
 });
 

@@ -14,7 +14,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 
 import { addDays, LocalDate, localDateOfLocal, startOfWeek } from '../../../domain/core/local-date';
 import { CrateBot, isActiveBot, MAX_BOTS } from '../../../domain/models/bot';
-import { canManage, Crate } from '../../../domain/models/crate';
+import { canManage, Crate, isCrateDeleted } from '../../../domain/models/crate';
 import { onWinningStreak, streak } from '../../../domain/models/score';
 import {
   involves,
@@ -31,6 +31,7 @@ import { ButtonGroup, ButtonGroupOption } from '../../expressive/button-group';
 import { LoadingIndicator } from '../../expressive/loading-indicator';
 import { ShapedAvatar } from '../../expressive/shaped-avatar';
 import { Fmt } from '../../format';
+import { confirmDialog } from '../../layout/confirm-dialog';
 import { EmptyState } from '../../layout/empty-state';
 import { ListCard } from '../../layout/list-card';
 import { ListRow } from '../../layout/list-row';
@@ -235,9 +236,13 @@ export class CrateDetailPage {
   /** The round whose Open/Close is running. */
   protected readonly busyRound = signal<string | null>(null);
 
+  /** A Crate its owner deleted is gone, like one that never was. */
   protected readonly crate = this.state.query(
     () => this.crateId(),
-    (id, app) => app.crates.getById(id),
+    async (id, app) => {
+      const crate = await app.crates.getById(id);
+      return crate && !isCrateDeleted(crate) ? crate : null;
+    },
   );
 
   constructor() {
@@ -284,6 +289,12 @@ export class CrateDetailPage {
   protected readonly canManage = computed(() => {
     const mine = this.members.value()?.find((m) => m.peach.id === this.me());
     return !!mine && canManage(mine.membership);
+  });
+
+  /** Only its owner deletes a Crate. */
+  protected readonly isOwner = computed(() => {
+    const mine = this.members.value()?.find((m) => m.peach.id === this.me());
+    return mine?.membership.role === 'owner';
   });
 
   private readonly seasons = this.state.watch(
@@ -525,6 +536,32 @@ export class CrateDetailPage {
       playing ? `Removed ${bot.name}: it forfeits the rest of the Season.` : `Removed ${bot.name}.`,
       () => void this.state.run((app) => app.crateService.restoreBot(crate.id, me, bot.id)),
     );
+  }
+
+  /** Asks first: it goes for everyone, and there is no way back. */
+  protected async deleteCrate(crate: Crate): Promise<void> {
+    const me = this.me();
+    if (!me) return;
+    const others = (this.members.value()?.length ?? 1) - 1;
+    const season = this.season();
+    const go = await confirmDialog(this.dialog, {
+      title: `Delete ${crate.name}?`,
+      message: [
+        others > 0
+          ? `It goes for you and ${others === 1 ? 'the other Peach' : `the ${others} other Peaches`} in it`
+          : 'It goes',
+        season && isSeasonOpen(season) ? `, and ${season.name} ends where it is. ` : '. ',
+        'Everyone keeps their own workouts. This can’t be undone.',
+      ].join(''),
+      action: 'Delete',
+    });
+    if (!go) return;
+    let deleted = false;
+    await this.state.run(async (app) => {
+      await app.crateService.deleteCrate(crate.id, me, this.state.now());
+      deleted = true;
+    }, `Deleted ${crate.name}.`);
+    if (deleted) void this.router.navigateByUrl('/crates');
   }
 
   protected newSeason(crate: Crate): void {

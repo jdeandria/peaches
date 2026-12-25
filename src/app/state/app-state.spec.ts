@@ -1,7 +1,9 @@
 import { effect } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 
-import { seededBackend, settle, TestBackend } from '../../testing/test-app';
+import { DEMO_PEACH_ID } from '../data/demo/demo-seeder';
+import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../testing/test-app';
 import { AppState, SessionStatus } from './app-state';
 import { STARTUP_TIMEOUT_MS } from './tokens';
 
@@ -31,6 +33,38 @@ describe('AppState', () => {
     await settle();
     expect(sync).toHaveBeenCalled();
     expect(state.status()).toBe('ready');
+  });
+
+  it('my matchups are those in Crates I am still in', async () => {
+    const { crates, crateService } = backend.container;
+    const state = TestBed.inject(AppState);
+    const seasonsOf = async (name: string) => {
+      const crate = (await firstValueFrom(crates.watchCratesFor(DEMO_PEACH_ID))).find(
+        (c) => c.name === name,
+      )!;
+      const seasons = await backend.container.seasons.forCrate(crate.id);
+      return { crate, ids: new Set(seasons.map((s) => s.id)) };
+    };
+    const warriors = await seasonsOf('Weekend Warriors');
+    const lifters = await seasonsOf('Lunch Break Lifters');
+    await settle();
+    const mine = () => new Set(state.myMatchups.value()!.map((m) => m.seasonId));
+    expect(mine()).toEqual(new Set([...warriors.ids, ...lifters.ids]));
+
+    // I delete my Crate: its matchups stay on record, but are not mine to play.
+    await crateService.deleteCrate(lifters.crate.id, DEMO_PEACH_ID, FIXED_NOW);
+    await settle();
+    expect(mine()).toEqual(warriors.ids);
+    expect(
+      (await backend.container.seasons.matchupsFor(DEMO_PEACH_ID)).some((m) =>
+        lifters.ids.has(m.seasonId),
+      ),
+    ).toBe(true);
+
+    // Leaving one does the same.
+    await crateService.leave(warriors.crate.id, DEMO_PEACH_ID);
+    await settle();
+    expect(state.myMatchups.value()).toEqual([]);
   });
 
   it('refetches every query once the background sync finishes', async () => {

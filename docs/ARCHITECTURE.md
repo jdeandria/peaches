@@ -157,6 +157,7 @@ opened by a member other than the log's owner, and afterwards each member
 but the owner may change only their own vote; a commitment is written by
 its Peach only before it locks (and never below zero), and read by any
 member at any time; a week plan is read and written by its Peach alone;
+only its owner deletes a Crate, and nobody joins one that is deleted;
 only owners/admins write schedules, and nobody changes a Season's
 participants or rules.
 `src/app/data/firestore/firestore-rules.spec.ts` tests these rules on the

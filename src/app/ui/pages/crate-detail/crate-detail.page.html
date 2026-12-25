@@ -270,6 +270,19 @@
               }
             </pch-list-card>
           }
+
+          @if (isOwner()) {
+            <pch-section title="Crate" />
+            <pch-list-card [pchStagger]="4">
+              <button pch-list-row type="button" class="delete-crate" (click)="deleteCrate(c)">
+                <span rowLeading class="material-symbols-rounded icon" aria-hidden="true"
+                  >delete</span
+                >
+                Delete Crate
+                <span rowSubtitle>For every Peach in it, for good</span>
+              </button>
+            </pch-list-card>
+          }
         </div>
       }
     }

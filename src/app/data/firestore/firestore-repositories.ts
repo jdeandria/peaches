@@ -282,6 +282,22 @@ export class FirestoreCrateRepository implements CrateRepository {
   }
 
   /**
+   * One batch, so the Crate and its memberships change together. The rules
+   * judge every write by how things stood before the batch, when the owner
+   * could still manage the Crate.
+   */
+  async delete(crateId: string, at: Date): Promise<void> {
+    const members = await getDocs(this.members(crateId));
+    const batch = writeBatch(this.db);
+    batch.update(doc(this.crates, crateId), { deletedAt: dateTimeToJson(at) });
+    for (const m of members.docs) {
+      if (isActiveMembership(membershipFromJson(m.data())))
+        batch.update(m.ref, { status: 'removed' });
+    }
+    await batch.commit();
+  }
+
+  /**
    * Watches the Peach's memberships and re-fetches the active Crates on
    * each change. `switchMap` drops a fetch that is overtaken by a newer
    * membership snapshot so results never arrive out of order.

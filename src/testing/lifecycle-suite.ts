@@ -115,6 +115,66 @@ export function runLifecycleSuite(
       await expect(app.crateService.leave(crate.id, 'a')).rejects.toBeInstanceOf(DomainError);
     });
 
+    it('the owner deletes a Crate for everyone, and it can’t be joined again', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const other = await crateWithMembers(['a', 'b'], 'Other');
+      const season = await app.seasonService.createSeason({
+        crate,
+        name: 'S1',
+        startWeek: localDate(2026, 10, 5),
+        weeks: 2,
+        now,
+      });
+      const mine = async (id: string) =>
+        (await firstValueFrom(app.crates.watchCratesFor(id))).map((c) => c.id).sort();
+
+      // Only its owner.
+      await expect(app.crateService.deleteCrate(crate.id, 'b', now)).rejects.toBeInstanceOf(
+        DomainError,
+      );
+      await expect(app.crateService.deleteCrate('nope', 'a', now)).rejects.toBeInstanceOf(
+        DomainError,
+      );
+      expect(await mine('b')).toEqual([crate.id, other.id].sort());
+
+      await app.crateService.deleteCrate(crate.id, 'a', now);
+      // Gone for everyone at once; the other Crate is untouched.
+      expect((await app.crates.getById(crate.id))?.deletedAt).toEqual(now);
+      expect(await app.crateService.activeMembers(crate.id)).toEqual([]);
+      expect(await mine('a')).toEqual([other.id]);
+      expect(await mine('b')).toEqual([other.id]);
+      expect(await app.crateService.activeMembers(other.id)).toHaveLength(2);
+
+      // Its code is dead, for newcomers and old members alike, and nobody runs it.
+      for (const id of ['b', 'c']) {
+        await expect(
+          app.crateService.joinByInviteCode(crate.inviteCode, id, now),
+        ).rejects.toBeInstanceOf(DomainError);
+      }
+      await expect(
+        app.crateService.addBot({
+          crateId: crate.id,
+          peachId: 'a',
+          level: 'easy',
+          style: 'runner',
+          now,
+        }),
+      ).rejects.toBeInstanceOf(DomainError);
+
+      // Its Season stops where it is, and new workouts are not shared with it.
+      await app.seasonService.syncPeach('a', now);
+      expect((await app.seasons.roundsOf(season.id)).map((r) => r.status)).toEqual([
+        'scheduled',
+        'scheduled',
+      ]);
+      expect((await logSession('b', now, run(5))).sharedWith).toEqual([other.id]);
+
+      // Deleting it again changes nothing.
+      const later = new Date(now.getTime() + 60_000);
+      await app.crateService.deleteCrate(crate.id, 'a', later);
+      expect((await app.crates.getById(crate.id))?.deletedAt).toEqual(now);
+    });
+
     it('watchCratesFor reflects memberships', async () => {
       const crate = await crateWithMembers(['a', 'b']);
       const first = await firstValueFrom(app.crates.watchCratesFor('b'));

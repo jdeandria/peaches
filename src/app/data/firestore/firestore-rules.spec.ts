@@ -220,6 +220,51 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     ).rejects.toThrow();
   });
 
+  it('only the owner deletes a Crate, for everyone at once, and nobody joins it afterwards', async () => {
+    const service = (uid: string) =>
+      new CrateService(new FirestoreCrateRepository(client(uid)), new SequentialIdGenerator(uid));
+    const crateRef = (uid: string) => doc(client(uid), COLLECTIONS.crates, 'c1');
+    const memberRef = (uid: string, peachId = uid) =>
+      doc(client(uid), COLLECTIONS.crates, 'c1', COLLECTIONS.memberships, peachId);
+    const member = (peachId: string, role = 'member') => ({
+      crateId: 'c1',
+      peachId,
+      role,
+      status: 'active',
+      joinedAt: now.toISOString(),
+    });
+    // d helps run the Crate, but does not own it.
+    await seed((db) =>
+      setDoc(doc(db, COLLECTIONS.crates, 'c1', COLLECTIONS.memberships, 'd'), member('d', 'admin')),
+    );
+
+    // Not a member, nor an admin, nor a stranger: by the app or by writing the stamp straight.
+    for (const uid of ['b', 'c', 'd']) {
+      await expect(service(uid).deleteCrate('c1', uid, now)).rejects.toThrow();
+      await expect(updateDoc(crateRef(uid), { deletedAt: now.toISOString() })).rejects.toThrow();
+    }
+    // An admin still changes the rest of it.
+    await updateDoc(crateRef('d'), { description: 'Ours' });
+
+    await service('a').deleteCrate('c1', 'a', now);
+    expect((await getDoc(crateRef('c'))).data()?.['deletedAt']).toBe(now.toISOString());
+    for (const peachId of ['a', 'b', 'd']) {
+      expect((await getDoc(memberRef('c', peachId))).data()?.['status']).toBe('removed');
+    }
+
+    // Nobody joins it or comes back, whatever they write.
+    await expect(service('c').joinByInviteCode('ABC123', 'c', now)).rejects.toThrow();
+    await expect(setDoc(memberRef('c'), member('c'))).rejects.toThrow();
+    await expect(updateDoc(memberRef('b'), { status: 'active' })).rejects.toThrow();
+    // Not even its owner, who can't undo it either.
+    await expect(updateDoc(memberRef('a'), { status: 'active' })).rejects.toThrow();
+    await expect(updateDoc(crateRef('a'), { deletedAt: null })).rejects.toThrow();
+    await expect(deleteDoc(crateRef('a'))).rejects.toThrow();
+    // A live Crate is still joined as before.
+    const other = await service('c').createCrate({ ownerPeachId: 'c', name: 'Other', now });
+    await service('b').joinByInviteCode(other.inviteCode, 'b', now);
+  });
+
   it('owners add and remove bots on the Crate; members can’t', async () => {
     const service = (uid: string) =>
       new CrateService(new FirestoreCrateRepository(client(uid)), new SequentialIdGenerator(uid));

@@ -13,6 +13,7 @@ import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   catchError,
+  combineLatest,
   distinctUntilChanged,
   from,
   map,
@@ -30,6 +31,7 @@ import { AppContainer } from '../application/app-container';
 import { AuthUser } from '../application/auth-service';
 import { errorMessage } from '../application/errors';
 import { localDateOfLocal } from '../domain/core/local-date';
+import { Season } from '../domain/models/season';
 import { UnitSystem } from '../domain/models/training';
 import { deviceTimeZone } from '../data/tz/intl-zone-clock';
 import { APP_CONTAINER, AUTH_SERVICE, CLOCK, STARTUP_TIMEOUT_MS } from './tokens';
@@ -118,9 +120,26 @@ export class AppState {
     () => this.peachId() ?? undefined,
     (id, app) => app.crates.watchCratesFor(id),
   );
+  /**
+   * The Peach's matchups in the Crates they are in. A Crate they have left,
+   * or one its owner deleted, still has its matchups on record, with weeks
+   * that never finish: those are not theirs to play any more.
+   */
   readonly myMatchups = this.watch(
     () => this.peachId() ?? undefined,
-    (id, app) => app.seasons.watchMatchupsFor(id),
+    (id, app) => {
+      const mySeasons = app.crates.watchCratesFor(id).pipe(
+        switchMap((crates) =>
+          crates.length === 0
+            ? of<Season[][]>([])
+            : combineLatest(crates.map((c) => app.seasons.watchForCrate(c.id))),
+        ),
+        map((seasons) => new Set(seasons.flat().map((s) => s.id))),
+      );
+      return combineLatest([app.seasons.watchMatchupsFor(id), mySeasons]).pipe(
+        map(([matchups, seasons]) => matchups.filter((m) => seasons.has(m.seasonId))),
+      );
+    },
   );
   readonly myLogs = this.watch(
     () => this.peachId() ?? undefined,

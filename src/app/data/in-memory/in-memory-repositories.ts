@@ -88,6 +88,15 @@ export class InMemoryCrateRepository implements CrateRepository {
     this.memberships.put(membership);
   }
 
+  async delete(crateId: string, at: Date): Promise<void> {
+    const crate = this.crates.get(crateId);
+    if (!crate) return;
+    this.crates.put({ ...crate, deletedAt: at });
+    for (const m of this.memberships.where((m) => m.crateId === crateId && isActiveMembership(m))) {
+      this.memberships.put({ ...m, status: 'removed' });
+    }
+  }
+
   watchCratesFor(peachId: string): Observable<Crate[]> {
     // Re-run the query whenever either store changes.
     return combineLatest([this.crates.changes, this.memberships.changes]).pipe(

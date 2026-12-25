@@ -251,6 +251,44 @@ test('alone in a Crate, add bots and play a Season against them', async ({ page 
   await expect(page.getByText(/vs Sprocket/).first()).toBeVisible();
 });
 
+test('the owner deletes a Crate, and it is gone from the Plan too', async ({ page }) => {
+  await openApp(page);
+  // I own Lunch Break Lifters, and it has a week on my Plan.
+  await expect(page.getByText(/Lunch Break Lifters/).first()).toBeVisible();
+  await page.goto('/crates');
+  await page.getByRole('button', { name: /switch Crate/ }).click();
+  await page.getByRole('button', { name: /Lunch Break Lifters/ }).click();
+  await expect(page.getByRole('heading', { name: 'Lunch Break Lifters', level: 1 })).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Peaches' }).click();
+  await page.getByRole('button', { name: /Delete Crate/ }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete Lunch Break Lifters?' });
+  await expect(confirm).toContainText('Everyone keeps their own workouts. This can’t be undone.');
+  // Cancel leaves it be.
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'Lunch Break Lifters', level: 1 })).toBeVisible();
+
+  await page.getByRole('button', { name: /Delete Crate/ }).click();
+  await confirm.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Deleted Lunch Break Lifters.')).toBeVisible();
+  // Back in the Crate that is left; the deleted one is nowhere to switch to.
+  await expect(page.getByRole('heading', { name: 'Weekend Warriors', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: /switch Crate/ }).click();
+  await expect(page.getByRole('button', { name: /Create a Crate/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Lunch Break Lifters/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // A Crate I don't own has no such button.
+  await page.getByRole('radio', { name: 'Peaches' }).click();
+  await expect(page.getByText(/Code [A-Z0-9]{6}/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Delete Crate/ })).toHaveCount(0);
+
+  await nav(page, 'Plan').click();
+  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+  await expect(page.getByText(/Weekend Warriors/).first()).toBeVisible();
+  await expect(page.getByText(/Lunch Break Lifters/)).toHaveCount(0);
+});
+
 test('joining with a bad invite code shows an error', async ({ page }) => {
   await openApp(page, '/crates');
   await page.getByRole('button', { name: /switch Crate/ }).click();

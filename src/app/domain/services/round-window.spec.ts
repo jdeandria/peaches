@@ -19,6 +19,7 @@ describe('RoundWindowService', () => {
     createdAt: utc(2026, 1, 1),
     settings: crateSettings({ loggingGraceHours: 3 }),
     bots: [],
+    deletedAt: null,
   };
   const round: Round = {
     id: 'r',

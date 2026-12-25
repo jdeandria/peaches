@@ -13,6 +13,10 @@ service cloud.firestore {
       let m = get(/databases/$(database)/documents/crates/$(crateId)/memberships/$(request.auth.uid)).data;
       return isMember(crateId) && (m.role == 'owner' || m.role == 'admin');
     }
+    // A Crate its owner has not deleted.
+    function isLive(crateId) {
+      return get(/databases/$(database)/documents/crates/$(crateId)).data.get('deletedAt', null) == null;
+    }
     function seasonCrate(seasonId) {
       return get(/databases/$(database)/documents/seasons/$(seasonId)).data.crateId;
     }
@@ -29,17 +33,25 @@ service cloud.firestore {
       // Lookup by invite code needs a read before membership exists.
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.ownerPeachId == request.auth.uid;
-      allow update: if canManage(crateId) && request.resource.data.ownerPeachId == resource.data.ownerPeachId;
+      // Only the owner deletes it, which is a stamp (`deletedAt`) written
+      // in one batch with the end of every membership: nobody manages it
+      // after that, so it can't be changed or brought back. The record is
+      // never removed.
+      allow update: if canManage(crateId)
+                    && request.resource.data.ownerPeachId == resource.data.ownerPeachId
+                    && (request.resource.data.get('deletedAt', null) == resource.data.get('deletedAt', null)
+                        || isSelf(resource.data.ownerPeachId));
       allow delete: if false;
 
       match /memberships/{peachId} {
         // Read through the collection-group rule below. Join yourself as a plain member
         // (or as owner of the Crate you just created), or manage others as owner/admin.
-        allow create: if isSelf(peachId) && request.resource.data.role == 'member'
+        // Nobody joins, or comes back to, a deleted Crate.
+        allow create: if isSelf(peachId) && request.resource.data.role == 'member' && isLive(crateId)
                       || isSelf(peachId) && request.resource.data.role == 'owner'
                          && get(/databases/$(database)/documents/crates/$(crateId)).data.ownerPeachId == request.auth.uid
                       || canManage(crateId);
-        allow update: if isSelf(peachId) && request.resource.data.role == resource.data.role
+        allow update: if isSelf(peachId) && request.resource.data.role == resource.data.role && isLive(crateId)
                       || canManage(crateId);
         allow delete: if false;
       }
