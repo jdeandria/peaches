@@ -1,18 +1,21 @@
 import { Routes } from '@angular/router';
 
 import { signedInGuard, signedOutGuard } from './state/guards';
+import { SignInPage } from './ui/pages/sign-in/sign-in.page';
 import { Shell } from './ui/shell/shell';
 
 /**
  * Pages are lazy-loaded so the first paint only pays for the shell and the
  * page being opened; the service worker prefetches the rest for offline use.
+ * Sign-in is not: it is the splash with a button, and takes over from it
+ * without a gap.
  */
 export const routes: Routes = [
   {
     path: 'sign-in',
     title: 'Sign in',
     canMatch: [signedOutGuard],
-    loadComponent: () => import('./ui/pages/sign-in/sign-in.page').then((m) => m.SignInPage),
+    component: SignInPage,
   },
   {
     path: '',

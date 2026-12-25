@@ -142,22 +142,21 @@ Inputs: `variant: 'elevated' | 'filled' | 'outlined'` (default `elevated`),
 
 ### `pch-splash` — `Splash`
 
-The full-screen loading/error splash used by the app root: a peach pulsing
-slowly in a warm glow, greyed-out peaches (`SPLASH_FLOATERS`) drifting behind
-it, and a small M3 elevated name card (tonal heart icon, supporting line,
-the name as headline) with the dedication. Projected
-content (status text, an error and its retry) goes under the card. The static
-`#splash` in `src/index.html` mirrors it so the hand-off is seamless; both run
-on the page clock so the pulse carries on rather than restarting. Animations
-stop under `prefers-reduced-motion`.
-
-The app root keeps it up for at least `SPLASH_LINGER_MS` (2 s) each time it
-shows, counted from when the static splash painted, so a fast start still
-leaves time to read the dedication.
+The one screen before the app, used by the app root while the session loads
+(or fails to) and by the sign-in page, so starting up and signing in look the
+same: a peach pulsing slowly in a warm glow over the name and tagline,
+greyed-out peaches (`SPLASH_FLOATERS`) drifting behind, and at the foot a
+small M3 elevated name card (tonal heart icon, supporting line, the name as
+headline) with the dedication. Projected content (the sign-in button, an
+error and its retry) goes under the tagline, in space that is kept free so
+nothing moves when it arrives. The static `#splash` in `src/index.html`
+mirrors it so the hand-off is seamless; both run on the page clock so the
+pulse carries on rather than restarting. Animations stop under
+`prefers-reduced-motion`.
 
 ```html
-<pch-splash role="status" aria-live="polite">
-  <span class="pch-visually-hidden">Loading Peaches</span>
+<pch-splash>
+  <button matButton="filled" type="button" (click)="signIn()">Continue with Google</button>
 </pch-splash>
 ```
 

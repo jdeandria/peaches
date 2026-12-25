@@ -124,7 +124,7 @@ describe('Page', () => {
 });
 
 describe('Splash', () => {
-  it('shows the dedication over a field of hidden, decorative peaches', async () => {
+  it('shows the name and the dedication over a field of hidden, decorative peaches', async () => {
     @Component({
       imports: [Splash],
       template: `<pch-splash><p class="extra">Loading</p></pch-splash>`,
@@ -133,12 +133,19 @@ describe('Splash', () => {
     const f = TestBed.createComponent(Host);
     await f.whenStable();
     const el: HTMLElement = f.nativeElement;
-    expect(el.querySelector('.note-for')?.textContent).toBe('For the gayest & strongest boy');
+    expect(el.querySelector('main h1')?.textContent).toBe('Peaches');
+    expect(el.querySelector('main .tagline')?.textContent).toBe(
+      'Log workouts. Compete with your Crate.',
+    );
+    expect(el.querySelector('footer .note-for')?.textContent).toBe(
+      'For the gayest & strongest boy',
+    );
     expect(el.querySelector('.note-name')?.textContent).toBe('Stevie');
     expect(el.querySelectorAll('.floater').length).toBe(SPLASH_FLOATERS.length);
     expect(el.querySelector('.field')?.getAttribute('aria-hidden')).toBe('true');
     expect(el.querySelector('.hero')?.getAttribute('aria-hidden')).toBe('true');
-    expect(el.querySelector('.extra')?.textContent).toBe('Loading');
+    // Projected content goes in the space kept for it under the tagline.
+    expect(el.querySelector('main .action .extra')?.textContent).toBe('Loading');
   });
 
   it('starts its animations on the page clock', async () => {

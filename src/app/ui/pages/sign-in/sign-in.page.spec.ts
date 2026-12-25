@@ -7,7 +7,7 @@ import { App } from '../../../app';
 import { routes } from '../../../app.routes';
 import { AuthProvider, AuthService, AuthUser } from '../../../application/auth-service';
 import { DomainError } from '../../../application/errors';
-import { AUTH_SERVICE, SPLASH_LINGER_MS } from '../../../state/tokens';
+import { AUTH_SERVICE } from '../../../state/tokens';
 import { seededBackend, settle, TestBackend } from '../../../../testing/test-app';
 import { SignInPage } from './sign-in.page';
 
@@ -75,13 +75,15 @@ describe('SignInPage', () => {
   const buttons = (root: ParentNode) =>
     Array.from(root.querySelectorAll('button .mdc-button__label')).map(text);
 
-  it('shows the brand and only Google sign-in', async () => {
+  it('is the splash, with only Google sign-in under it', async () => {
     await setUp();
     const f = TestBed.createComponent(SignInPage);
     await stable(f);
     const el: HTMLElement = f.nativeElement;
     expect(text(el.querySelector('h1'))).toBe('Peaches');
     expect(text(el)).toContain('Log workouts. Compete with your Crate.');
+    expect(text(el.querySelector('pch-splash .note-name'))).toBe('Stevie');
+    expect(buttons(el.querySelector('pch-splash .action')!)).toEqual(['Continue with Google']);
     expect(buttons(el)).toEqual(['Continue with Google']);
     expect(el.querySelectorAll('input')).toHaveLength(0);
   });
@@ -132,7 +134,6 @@ describe('Sign-in journey', () => {
       providers: [
         ...backend.providers,
         { provide: AUTH_SERVICE, useValue: auth },
-        { provide: SPLASH_LINGER_MS, useValue: 0 },
         provideRouter(routes),
         provideServiceWorker('ngsw-worker.js', { enabled: false }),
       ],
@@ -155,6 +156,9 @@ describe('Sign-in journey', () => {
       )!;
     expect(signIn()).toBeDefined();
     expect(el.querySelector('h1')?.textContent).toBe('Peaches');
+    // Signing in is on the splash itself: one screen, not two.
+    expect(el.querySelectorAll('pch-splash')).toHaveLength(1);
+    expect(el.querySelector('pch-sign-in-page pch-splash .note-name')?.textContent).toBe('Stevie');
 
     auth.failNext = 'Sign in cancelled.';
     signIn().click();
@@ -167,6 +171,7 @@ describe('Sign-in journey', () => {
     expect(auth.attempts).toBe(2);
     expect(router.url).toBe('/');
     expect(el.querySelector('h1')?.textContent).toBe('Plan');
+    expect(el.querySelector('pch-splash')).toBeNull();
     const peach = await backend.container.peaches.getById('u1');
     expect(peach?.displayName).toBe('Uma');
     expect(peach?.email).toBe('uma@example.com');
@@ -176,5 +181,6 @@ describe('Sign-in journey', () => {
     await stable();
     expect(router.url).toBe('/sign-in');
     expect(signIn()).toBeDefined();
+    expect(el.querySelectorAll('pch-splash')).toHaveLength(1);
   });
 });

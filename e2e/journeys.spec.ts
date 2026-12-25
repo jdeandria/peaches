@@ -272,6 +272,10 @@ test('signs out from You → Settings, and back in', async ({ page }) => {
 test('signed-out demo signs in from the sign-in page', async ({ page }) => {
   await openApp(page, '/?demo=signed-out');
   await expect(page).toHaveURL(/\/sign-in/);
+  // Signing in happens on the splash, dedication and all.
+  const splash = page.locator('pch-splash');
+  await expect(splash.getByRole('heading', { name: 'Peaches', level: 1 })).toBeVisible();
+  await expect(splash.getByText('Stevie')).toBeVisible();
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
 });

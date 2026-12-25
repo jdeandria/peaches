@@ -1,51 +1,39 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButton } from '@angular/material/button';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 
 import { AppState } from './state/app-state';
 import { Pwa } from './state/pwa';
-import { SPLASH_LINGER_MS } from './state/tokens';
 import { Splash } from './ui/layout/splash';
 
 /**
- * When the static splash in `index.html` went up (ms on the page clock), if
- * this page has one.
- */
-function staticSplashUpAt(): number | null {
-  const at = Number(document.getElementById('splash')?.dataset['shownAt']);
-  return Number.isFinite(at) ? at : null;
-}
-
-/**
- * The root: a splash while the session settles, then the router. Follows
+ * The root: the splash while the session settles, then the router. Follows
  * auth changes so signing in or out lands on the right page.
  *
- * The splash always stays up for at least {@link SPLASH_LINGER_MS}, counted
- * from when it first painted (the static one in `index.html` included), so
- * a fast start still leaves time to read it.
+ * Signing in happens on the same splash (the sign-in page is the splash
+ * with a button), so the root keeps its own up until the router has reached
+ * the page the session calls for: start-up, sign-in and the way into the
+ * app are one unbroken screen.
  */
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, Splash],
+  imports: [RouterOutlet, Splash, MatButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (view()) {
       @case ('loading') {
-        <pch-splash role="status" aria-live="polite">
-          <span class="pch-visually-hidden">Loading Peaches</span>
+        <pch-splash>
+          <span class="pch-visually-hidden" role="status">Loading Peaches</span>
         </pch-splash>
       }
       @case ('error') {
-        <pch-splash role="alert">
-          <p>Peaches could not load your profile. Check your connection and try again.</p>
-          <button type="button" (click)="reload()">Try again</button>
+        <pch-splash>
+          <div class="error" role="alert">
+            <p>Peaches could not load your profile. Check your connection and try again.</p>
+            <button matButton="tonal" type="button" (click)="reload()">Try again</button>
+          </div>
         </pch-splash>
       }
       @default {
@@ -53,41 +41,48 @@ function staticSplashUpAt(): number | null {
       }
     }
   `,
+  styles: `
+    .error {
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+    }
+    .error p {
+      margin: 0;
+      font: var(--mat-sys-body-medium);
+      letter-spacing: var(--mat-sys-body-medium-tracking);
+      text-wrap: balance;
+    }
+  `,
 })
 export class App {
   protected readonly state = inject(AppState);
   private readonly router = inject(Router);
-  private readonly linger = inject(SPLASH_LINGER_MS);
 
-  /** When the splash last went up (ms on the page clock). */
-  private splashUpAt = staticSplashUpAt() ?? performance.now();
-  /** The splash has been up long enough to be read. */
-  private readonly lingered = signal(false);
+  /** Where the router is, once each navigation has finished. */
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => this.router.url),
+    ),
+    { initialValue: this.router.url },
+  );
 
-  /** The session status, held at `loading` until the splash has lingered. */
-  protected readonly view = computed(() => (this.lingered() ? this.state.status() : 'loading'));
+  /**
+   * What to show: the session's own splash, or the router's `page`. After
+   * signing in or out the router is still on the old page for a moment (the
+   * next one may have to load), and the splash covers that.
+   */
+  protected readonly view = computed(() => {
+    const status = this.state.status();
+    if (status === 'loading' || status === 'error') return status;
+    const onSignIn = this.url().startsWith('/sign-in');
+    return onSignIn === (status === 'signedOut') ? 'page' : 'loading';
+  });
 
   constructor() {
     // Created eagerly so update and install prompts are caught early.
     inject(Pwa);
-
-    effect((onCleanup) => {
-      if (this.state.status() === 'loading') {
-        // Back on the splash (signing in): it lingers afresh.
-        if (untracked(this.lingered)) {
-          this.splashUpAt = performance.now();
-          this.lingered.set(false);
-        }
-        return;
-      }
-      const left = this.splashUpAt + this.linger - performance.now();
-      if (left <= 0) {
-        this.lingered.set(true);
-        return;
-      }
-      const timer = setTimeout(() => this.lingered.set(true), left);
-      onCleanup(() => clearTimeout(timer));
-    });
 
     effect(() => {
       const status = this.state.status();
