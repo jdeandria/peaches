@@ -119,7 +119,9 @@ subtitle is the Season and its week ("Autumn Kick-off · Week 3 of 6"), and
   opponent and result ("vs Ada · Won 207.2–79.3"); and **Rules**, the
   vote on what each workout is worth. Owners and admins **Edit Season**
   beside Weeks: its name, its length (down to the weeks that have
-  started) and, until it starts, its first week.
+  started) and, until it starts, its first week. The owner can also
+  **Reset Season** there (results go; it's scheduled again with everyone
+  here now) or **Delete Season**.
 - **Activity**: recent workouts and every exercise members have logged.
 - **Peaches**: the Crate's description, the **invite code** (tap to share
   or copy), the members, and **Bots**. Owners and admins **Add a bot**
@@ -176,7 +178,7 @@ cannot install (Firefox on desktop).
 - **Invite someone**: Crates → Peaches → Code.
 - **Play without friends**: Crates → Peaches → Add a bot (a few), then
   Season.
-- **Change a Season**: Crates → Season → Edit Season.
+- **Change, reset or delete a Season**: Crates → Season → Edit Season.
 - **Delete a Crate** you own: Crates → Peaches → Delete Crate.
 - **Set up your equipment**: You → Gear → Add.
 - **Sign out**: You → Settings → Sign out.

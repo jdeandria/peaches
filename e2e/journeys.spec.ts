@@ -288,6 +288,26 @@ test('edit a Season, then delete its Crate', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Weekend Warriors', level: 1 })).toBeVisible();
 });
 
+test('reset a Season, then delete it', async ({ page }) => {
+  await openApp(page, '/crates');
+  await page.getByRole('button', { name: /switch Crate/ }).click();
+  await page.getByRole('button', { name: 'Lunch Break Lifters' }).click();
+  await page.getByRole('button', { name: 'Edit Season' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset Season' }).click();
+  const reset = page.getByRole('dialog', { name: 'Reset Season' });
+  await reset.getByRole('radio', { name: 'This week' }).click();
+  await reset.getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByText('Strength Block 1 · Week 1 of 4')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Season' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete Season' }).click();
+  await page
+    .getByRole('dialog', { name: 'Delete Strength Block 1?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(page.getByText(/No Season yet/)).toBeVisible();
+});
+
 test('joining with a bad invite code shows an error', async ({ page }) => {
   await openApp(page, '/crates');
   await page.getByRole('button', { name: /switch Crate/ }).click();

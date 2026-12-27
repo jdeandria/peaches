@@ -189,6 +189,70 @@ export class SeasonService {
     return saved;
   }
 
+  /**
+   * Deletes a Season with its schedule, results and commitments, for the
+   * Crate's owner. It can't be undone; everyone keeps their workouts.
+   */
+  async deleteSeason(seasonId: string, peachId: string): Promise<void> {
+    const { season } = await this.owned(seasonId, peachId, 'Only the owner can delete a Season.');
+    await this.cancel(season);
+    await this.deps.seasons.delete(season.id);
+  }
+
+  /**
+   * Starts a Season over, for the Crate's owner: every result goes, and it's
+   * scheduled again as a new one, with the members, bots and vote the Crate
+   * has now. Returns the new Season.
+   */
+  async resetSeason(args: {
+    seasonId: string;
+    peachId: string;
+    name: string;
+    startWeek: LocalDate;
+    weeks: number;
+    now: Date;
+  }): Promise<Season> {
+    const { seasons } = this.deps;
+    const { season, crate } = await this.owned(
+      args.seasonId,
+      args.peachId,
+      'Only the owner can reset a Season.',
+    );
+    // Whatever would stop the new one, before the old one goes.
+    checkShape(args);
+    if ((await seasons.forCrate(crate.id)).some((s) => s.id !== season.id && isSeasonOpen(s))) {
+      throw new DomainError('Finish the current Season before starting another.');
+    }
+    await this.cancel(season);
+    const fresh = await this.createSeason({
+      crate,
+      name: args.name.trim() || season.name,
+      startWeek: args.startWeek,
+      weeks: args.weeks,
+      now: args.now,
+    });
+    await seasons.delete(season.id);
+    return fresh;
+  }
+
+  /** The rules only let a cancelled Season be deleted, and never let it be un-cancelled. */
+  private async cancel(season: Season): Promise<void> {
+    if (season.status === 'cancelled') return;
+    await this.deps.seasons.save({ ...season, status: 'cancelled' });
+  }
+
+  private async owned(
+    seasonId: string,
+    peachId: string,
+    refusal: string,
+  ): Promise<{ season: Season; crate: Crate }> {
+    const season = await this.deps.seasons.getById(seasonId);
+    const crate = season ? await this.deps.crates.getById(season.crateId) : null;
+    if (!season || !crate) throw new DomainError('Season not found.');
+    if (crate.ownerPeachId !== peachId) throw new DomainError(refusal);
+    return { season, crate };
+  }
+
   /** Marks the week open and its matchups in progress. Safe to call repeatedly. */
   async openRound(roundId: string): Promise<Round> {
     const { seasons } = this.deps;
