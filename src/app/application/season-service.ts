@@ -1,7 +1,7 @@
 import { IdGenerator } from '../domain/core/ids';
 import { LocalDate, weekday } from '../domain/core/local-date';
 import { activeBots } from '../domain/models/bot';
-import { Crate, isActiveMembership } from '../domain/models/crate';
+import { canManage, Crate, isActiveMembership } from '../domain/models/crate';
 import { withoutStruck } from '../domain/models/dispute';
 import { WeekScore } from '../domain/models/commitment';
 import {
@@ -10,6 +10,7 @@ import {
   matchupPeachIds,
   MAX_SEASON_WEEKS,
   Round,
+  Schedule,
   Season,
 } from '../domain/models/season';
 import { Standing } from '../domain/models/score';
@@ -96,10 +97,7 @@ export class SeasonService {
     now: Date;
   }): Promise<Season> {
     const { seasons, crates, voting, ids } = this.deps;
-    if (weekday(args.startWeek) !== 1) throw new DomainError('Seasons start on a Monday.');
-    if (!Number.isInteger(args.weeks) || args.weeks < 1 || args.weeks > MAX_SEASON_WEEKS) {
-      throw new DomainError(`A Season runs 1 to ${MAX_SEASON_WEEKS} weeks.`);
-    }
+    checkShape(args);
     if ((await seasons.forCrate(args.crate.id)).some(isSeasonOpen)) {
       throw new DomainError('Finish the current Season before starting another.');
     }
@@ -125,6 +123,70 @@ export class SeasonService {
     await seasons.save(season);
     await seasons.saveSchedule(schedule.rounds, schedule.matchups);
     return season;
+  }
+
+  /**
+   * Changes a Season, for the Crate's owner and admins. The name can always
+   * change. The length can while it's open, down to the weeks that have
+   * started; the start only until the first week does. Who plays and how it
+   * scores stay as they were scheduled.
+   *
+   * Weeks already on the schedule keep their matchups unless the start moves:
+   * then every week is scheduled afresh, so plans commit to the new dates.
+   */
+  async updateSeason(args: {
+    seasonId: string;
+    peachId: string;
+    name: string;
+    startWeek: LocalDate;
+    weeks: number;
+    now: Date;
+  }): Promise<Season> {
+    const { seasons, crates, windows, ids } = this.deps;
+    const season = await seasons.getById(args.seasonId);
+    const crate = season ? await crates.getById(season.crateId) : null;
+    if (!season || !crate) throw new DomainError('Season not found.');
+    const manager = (await crates.membershipsOf(crate.id)).some(
+      (m) => m.peachId === args.peachId && isActiveMembership(m) && canManage(m),
+    );
+    if (!manager) throw new DomainError('Only the owner can change a Season.');
+
+    const updated: Season = {
+      ...season,
+      name: args.name.trim() || season.name,
+      startWeek: args.startWeek,
+      weeks: args.weeks,
+    };
+    const moved = updated.startWeek !== season.startWeek;
+    if (!moved && updated.weeks === season.weeks) {
+      await seasons.save(updated);
+      return updated;
+    }
+
+    if (!isSeasonOpen(season)) throw new DomainError('That Season is over.');
+    checkShape(updated);
+    const rounds = await seasons.roundsOf(season.id);
+    const started = rounds.filter(
+      (r) => r.status !== 'scheduled' || args.now >= windows.windowFor(r, crate).opensAt,
+    ).length;
+    if (moved && started > 0) {
+      throw new DomainError('The Season has started, so its start can’t change.');
+    }
+    if (updated.weeks < started) {
+      throw new DomainError(`${started} weeks have started, so it can’t be shorter than that.`);
+    }
+
+    // The scheduler gives a week the same pairings however long the Season is.
+    const kept = moved ? 0 : Math.min(season.weeks, updated.weeks);
+    const matchups = await seasons.matchupsOf(season.id);
+    const fresh = new RoundRobinScheduler(ids).schedule(updated);
+    const removed = weeksFrom({ rounds, matchups }, kept);
+    const added = weeksFrom(fresh, kept);
+    const over =
+      added.rounds.length === 0 && rounds.slice(0, kept).every((r) => r.status === 'closed');
+    const saved: Season = over ? { ...updated, status: 'complete' } : updated;
+    await seasons.reschedule(saved, removed, added);
+    return saved;
   }
 
   /** Marks the week open and its matchups in progress. Safe to call repeatedly. */
@@ -289,4 +351,18 @@ export class SeasonService {
       away: away && { ...away, score: scores.away! },
     };
   }
+}
+
+function checkShape({ startWeek, weeks }: Pick<Season, 'startWeek' | 'weeks'>): void {
+  if (weekday(startWeek) !== 1) throw new DomainError('Seasons start on a Monday.');
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > MAX_SEASON_WEEKS) {
+    throw new DomainError(`A Season runs 1 to ${MAX_SEASON_WEEKS} weeks.`);
+  }
+}
+
+/** The part of a schedule from the week at `index` on. */
+function weeksFrom(schedule: Schedule, index: number): Schedule {
+  const rounds = schedule.rounds.filter((r) => r.index >= index);
+  const ids = new Set(rounds.map((r) => r.id));
+  return { rounds, matchups: schedule.matchups.filter((m) => ids.has(m.roundId)) };
 }

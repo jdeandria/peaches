@@ -251,6 +251,27 @@ test('alone in a Crate, add bots and play a Season against them', async ({ page 
   await expect(page.getByText(/vs Sprocket/).first()).toBeVisible();
 });
 
+test('edit a Season, then delete its Crate', async ({ page }) => {
+  await openApp(page, '/crates');
+  await page.getByRole('button', { name: /switch Crate/ }).click();
+  await page.getByRole('button', { name: 'Lunch Break Lifters' }).click();
+  await page.getByRole('button', { name: 'Edit Season' }).click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Autumn Block');
+  await dialog.getByRole('radio', { name: 'This week' }).click();
+  await dialog.getByRole('slider').fill('2');
+  await expect(dialog.getByText('Mon, Oct 12 – Sun, Oct 25')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Autumn Block · Week 1 of 2')).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Peaches' }).click();
+  await page.getByRole('button', { name: 'Delete Crate' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  // The Crates tab moves on to the Crate that's left.
+  await expect(page.getByRole('heading', { name: 'Weekend Warriors', level: 1 })).toBeVisible();
+});
+
 test('joining with a bad invite code shows an error', async ({ page }) => {
   await openApp(page, '/crates');
   await page.getByRole('button', { name: /switch Crate/ }).click();

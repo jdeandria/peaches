@@ -13,6 +13,12 @@ service cloud.firestore {
       let m = get(/databases/$(database)/documents/crates/$(crateId)/memberships/$(request.auth.uid)).data;
       return isMember(crateId) && (m.role == 'owner' || m.role == 'admin');
     }
+    // Its owner is deleting the whole Crate. Marking it is for good, so an
+    // owner can't delete one rival's workout or week and carry on playing.
+    function deletingCrate(crateId) {
+      let c = get(/databases/$(database)/documents/crates/$(crateId)).data;
+      return signedIn() && c.ownerPeachId == request.auth.uid && c.get('deleting', false) == true;
+    }
     function seasonCrate(seasonId) {
       return get(/databases/$(database)/documents/seasons/$(seasonId)).data.crateId;
     }
@@ -29,8 +35,12 @@ service cloud.firestore {
       // Lookup by invite code needs a read before membership exists.
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.ownerPeachId == request.auth.uid;
-      allow update: if canManage(crateId) && request.resource.data.ownerPeachId == resource.data.ownerPeachId;
-      allow delete: if false;
+      allow update: if canManage(crateId) && request.resource.data.ownerPeachId == resource.data.ownerPeachId
+                    && !resource.data.get('deleting', false)
+                    && (!request.resource.data.get('deleting', false) || isSelf(resource.data.ownerPeachId));
+      // Its owner deletes a Crate: marks it `deleting`, then deletes everything
+      // under it (each `deletingCrate` delete below), then the Crate.
+      allow delete: if deletingCrate(crateId);
 
       match /memberships/{peachId} {
         // Read through the collection-group rule below. Join yourself as a plain member
@@ -41,7 +51,7 @@ service cloud.firestore {
                       || canManage(crateId);
         allow update: if isSelf(peachId) && request.resource.data.role == resource.data.role
                       || canManage(crateId);
-        allow delete: if false;
+        allow delete: if deletingCrate(crateId);
       }
 
       // Copies of submitted logs, written by their Peach in the same batch
@@ -56,8 +66,11 @@ service cloud.firestore {
                               && request.resource.data.status == 'submitted'
                               && crateId in request.resource.data.sharedWith
                               && request.resource.data.get('plan', []).size() == 0;
-        // Deleting a workout takes its copies with it.
-        allow delete: if isSelf(resource.data.peachId);
+        // Deleting a workout takes its copies with it, or finds them gone
+        // already with a deleted Crate.
+        allow delete: if signedIn() && resource == null
+                      || isSelf(resource.data.peachId)
+                      || deletingCrate(crateId);
       }
 
       // The exercises each member has logged, shared in the same batch as
@@ -68,7 +81,7 @@ service cloud.firestore {
                               && isMember(crateId)
                               && request.resource.data.crateId == crateId
                               && key == request.resource.data.exerciseId + '__' + request.auth.uid;
-        allow delete: if false;
+        allow delete: if deletingCrate(crateId);
       }
 
       // One ballot per member, keyed by Peach id; only its owner writes it.
@@ -78,7 +91,7 @@ service cloud.firestore {
                               && isMember(crateId)
                               && request.resource.data.peachId == peachId
                               && request.resource.data.crateId == crateId;
-        allow delete: if false;
+        allow delete: if deletingCrate(crateId);
       }
 
       // A member questions a crate-mate's numbers, voting to strike them;
@@ -98,7 +111,7 @@ service cloud.firestore {
                       && request.resource.data.votes.diff(resource.data.votes).affectedKeys()
                            .hasOnly([request.auth.uid])
                       && request.resource.data.votes[request.auth.uid] in ['strike', 'keep'];
-        allow delete: if false;
+        allow delete: if deletingCrate(crateId);
       }
     }
 
@@ -106,29 +119,37 @@ service cloud.firestore {
     // started opens its round, and once its grace period ends closes it
     // (scoring the logs shared with the Crate). So schedules are created by
     // owners/admins, but any active member may advance round, matchup and
-    // season state. Rules and participants are frozen at scheduling.
+    // season state. Rules and participants are frozen at scheduling; its
+    // name, start and length are the owner's and admins' to change, taking
+    // weeks that haven't opened off the schedule or adding more.
     match /seasons/{seasonId} {
       allow read: if signedIn() && isMember(resource.data.crateId);
       allow create: if signedIn() && canManage(request.resource.data.crateId);
       allow update: if isMember(resource.data.crateId)
                     && request.resource.data.crateId == resource.data.crateId
                     && request.resource.data.participantIds == resource.data.participantIds
-                    && request.resource.data.rules == resource.data.rules;
-      allow delete: if false;
+                    && request.resource.data.rules == resource.data.rules
+                    && (request.resource.data.name == resource.data.name
+                        && request.resource.data.startWeek == resource.data.startWeek
+                        && request.resource.data.weeks == resource.data.weeks
+                        || canManage(resource.data.crateId));
+      allow delete: if deletingCrate(resource.data.crateId);
 
       match /rounds/{roundId} {
         allow create: if canManage(seasonCrate(seasonId));
         allow update: if isMember(seasonCrate(seasonId))
                       && request.resource.data.weekStart == resource.data.weekStart
                       && request.resource.data.index == resource.data.index;
-        allow delete: if false;
+        allow delete: if resource.data.status == 'scheduled' && canManage(seasonCrate(seasonId))
+                      || deletingCrate(seasonCrate(seasonId));
       }
       match /matchups/{matchupId} {
         allow create: if canManage(seasonCrate(seasonId));
         allow update: if isMember(seasonCrate(seasonId))
                       && request.resource.data.homePeachId == resource.data.homePeachId
                       && request.resource.data.awayPeachId == resource.data.awayPeachId;
-        allow delete: if false;
+        allow delete: if resource.data.status == 'scheduled' && canManage(seasonCrate(seasonId))
+                      || deletingCrate(seasonCrate(seasonId));
       }
 
       // What a Peach's plan for a week is worth, keyed "<roundId>_<peachId>".
@@ -156,7 +177,7 @@ service cloud.firestore {
                       && request.resource.data.points is number
                       && request.resource.data.points >= 0
                       && request.time.toMillis() < resource.data.locksAt;
-        allow delete: if false;
+        allow delete: if deletingCrate(seasonCrate(seasonId));
       }
     }
 

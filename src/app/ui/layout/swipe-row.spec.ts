@@ -88,11 +88,11 @@ describe('SwipeRow', () => {
     expect(host.events).toEqual(['edit']);
   });
 
-  it('only gives a little towards a disabled action, and a mouse drag is not a swipe', async () => {
+  it('stays put towards a disabled action, and a mouse drag is not a swipe', async () => {
     const { content, host, f } = await render(false);
     swipe(content, [60], 'touch', false);
     f.detectChanges();
-    expect(content.style.transform).toBe('translateX(10px)');
+    expect(content.style.transform).toBe('translateX(0px)');
     swipe(content, slowly(200));
     expect(host.events).toEqual([]);
     swipe(content, slowly(-200), 'mouse');
@@ -100,7 +100,11 @@ describe('SwipeRow', () => {
     expect(content.style.transform).toBe('translateX(0px)');
   });
 
-  it('a vertical drag is left to scroll', async () => {
+  it.each([
+    ['straight down', 5, 40],
+    ['at a slant', 30, 28],
+    ['up, in an arc', -14, -12],
+  ])('a scroll %s never moves the row', async (_, dx, dy) => {
     const { content, f } = await render();
     const fire = (type: string, x: number, y: number) => {
       const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
@@ -108,8 +112,9 @@ describe('SwipeRow', () => {
       content.dispatchEvent(e);
     };
     fire('pointerdown', 200, 100);
-    fire('pointermove', 205, 140);
-    fire('pointermove', 260, 180);
+    fire('pointermove', 200 + dx, 100 + dy);
+    // However far sideways it wanders after that.
+    fire('pointermove', 200 + dx * 6, 100 + dy * 2);
     f.detectChanges();
     expect(content.style.transform).toBe('translateX(0px)');
   });

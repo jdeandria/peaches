@@ -40,6 +40,11 @@ export class InMemoryStore<T> {
     this.bump();
   }
 
+  removeWhere(test: (item: T) => boolean): void {
+    for (const [key, item] of this.items) if (test(item)) this.items.delete(key);
+    this.bump();
+  }
+
   where(test: (item: T) => boolean): T[] {
     return this.values.filter(test);
   }

@@ -17,7 +17,12 @@ import { CdkDrag } from '@angular/cdk/drag-drop';
 import { ReducedMotion } from '../core/motion';
 
 /** Horizontal travel before a press counts as a swipe rather than a tap or a scroll. */
-const SLOP_PX = 10;
+const SLOP_PX = 12;
+/**
+ * How much more sideways than up or down a press must be to swipe. Thumbs
+ * scroll in an arc, so anything less is a scroll and the row stays put.
+ */
+const SIDEWAYS = 2;
 /** Share of the row's width a swipe must cover to act on release. */
 const COMMIT_SHARE = 0.35;
 /** A flick this fast (px/ms) acts sooner, from this far. */
@@ -51,7 +56,9 @@ export function keepFocus(injector: Injector): void {
  * enabled). The row follows the finger over a tinted layer that names the
  * action; past the line it commits on release (a quick flick does too),
  * otherwise it springs back. Removing slides the row away before `remove`
- * fires, so pair it with an Undo. Vertical drags still scroll the page.
+ * fires, so pair it with an Undo. Only a clearly sideways drag swipes:
+ * scrolling, even at a slant, never moves a row, nor does dragging it
+ * towards an action it doesn't have.
  *
  * Swiping is for touch and pens (a mouse drag still selects text); keep a
  * button for each action in the row for mice, keyboards and screen readers
@@ -247,23 +254,21 @@ export class SwipeRow {
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     if (!p.swiping) {
-      // A vertical drag is a scroll: let it go.
-      if (Math.abs(dy) > SLOP_PX && Math.abs(dy) > Math.abs(dx)) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP_PX) return;
+      // A scroll, or a drag towards nothing: let it go for good.
+      if (Math.abs(dx) < SIDEWAYS * Math.abs(dy) || !this.allows(dx)) {
         this.press = null;
         return;
       }
-      if (Math.abs(dx) < SLOP_PX) return;
       p.swiping = true;
       this.dragging.set(true);
       this.content().nativeElement.setPointerCapture?.(e.pointerId);
     }
     p.samples.push({ t: e.timeStamp, x: e.clientX });
     while (p.samples.length > 2 && e.timeStamp - p.samples[0].t > 100) p.samples.shift();
-    // Towards a disabled action the row only gives a little.
-    const allowed = (dx > 0 && this.editable()) || (dx < 0 && this.removable());
-    const offset = allowed ? dx : dx / 6;
+    const offset = this.allows(dx) ? dx : 0;
     this.offset.set(offset);
-    const armed = allowed && Math.abs(offset) >= this.width() * COMMIT_SHARE;
+    const armed = Math.abs(offset) >= this.width() * COMMIT_SHARE;
     const action = armed ? (dx > 0 ? 'edit' : 'remove') : null;
     if (action !== this.armed()) {
       this.armed.set(action);
@@ -323,6 +328,11 @@ export class SwipeRow {
     this.swallowNextClick = false;
     e.stopPropagation();
     e.preventDefault();
+  }
+
+  /** Whether there's an action on the side `dx` drags towards. */
+  private allows(dx: number): boolean {
+    return dx > 0 ? this.editable() : dx < 0 && this.removable();
   }
 
   private width(): number {

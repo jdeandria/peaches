@@ -126,6 +126,12 @@ export function roundToJson(r: Round): JsonMap {
 export const MATCHUP_STATUSES = ['scheduled', 'inProgress', 'complete'] as const;
 export type MatchupStatus = (typeof MATCHUP_STATUSES)[number];
 
+/** Rounds and the matchups in them. */
+export interface Schedule {
+  readonly rounds: readonly Round[];
+  readonly matchups: readonly Matchup[];
+}
+
 /** The outcome of a completed Matchup. */
 export interface MatchupResult {
   readonly homePoints: number;

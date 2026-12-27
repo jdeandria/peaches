@@ -157,8 +157,12 @@ opened by a member other than the log's owner, and afterwards each member
 but the owner may change only their own vote; a commitment is written by
 its Peach only before it locks (and never below zero), and read by any
 member at any time; a week plan is read and written by its Peach alone;
-only owners/admins write schedules, and nobody changes a Season's
-participants or rules.
+only owners/admins write schedules or change a Season's name, start or
+length (weeks that have opened can't be taken off), and nobody changes a
+Season's participants or rules. A Crate's owner can delete it: they mark it
+`deleting`, which can't be undone, and only then do the rules let them
+delete what's under it and its Seasons, then the Crate itself. If that's
+cut short, deleting it again finishes the job.
 `src/app/data/firestore/firestore-rules.spec.ts` tests these rules on the
 emulator.
 

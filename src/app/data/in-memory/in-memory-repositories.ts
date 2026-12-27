@@ -13,7 +13,7 @@ import { Commitment, commitmentKey } from '../../domain/models/commitment';
 import { Dispute, DisputeVote } from '../../domain/models/dispute';
 import { Peach } from '../../domain/models/peach';
 import { byRoutineName, Routine } from '../../domain/models/routine';
-import { involves, Matchup, Round, Season } from '../../domain/models/season';
+import { involves, Matchup, Round, Schedule, Season } from '../../domain/models/season';
 import { WeekPlan, weekPlanKey } from '../../domain/models/week-plan';
 import { isSubmitted, WorkoutLog } from '../../domain/models/workout-log';
 import {
@@ -86,6 +86,16 @@ export class InMemoryCrateRepository implements CrateRepository {
 
   async saveMembership(membership: CrateMembership): Promise<void> {
     this.memberships.put(membership);
+  }
+
+  async beginDelete(): Promise<void> {
+    // Nothing guards a Crate's contents here.
+  }
+
+  /** What else is under it lives in other repositories, unreachable without it. */
+  async delete(crateId: string): Promise<void> {
+    this.memberships.removeWhere((m) => m.crateId === crateId);
+    this.crates.remove(crateId);
   }
 
   watchCratesFor(peachId: string): Observable<Crate[]> {
@@ -164,6 +174,22 @@ export class InMemorySeasonRepository implements SeasonRepository {
   async saveSchedule(rounds: readonly Round[], matchups: readonly Matchup[]): Promise<void> {
     this.rounds.putAll(rounds);
     this.matchups.putAll(matchups);
+  }
+
+  async reschedule(season: Season, removed: Schedule, added: Schedule): Promise<void> {
+    const rounds = new Set(removed.rounds.map((r) => r.id));
+    const matchups = new Set(removed.matchups.map((m) => m.id));
+    this.rounds.removeWhere((r) => rounds.has(r.id));
+    this.matchups.removeWhere((m) => matchups.has(m.id));
+    await this.saveSchedule(added.rounds, added.matchups);
+    this.seasons.put(season);
+  }
+
+  async delete(seasonId: string): Promise<void> {
+    this.commitments.removeWhere((c) => c.seasonId === seasonId);
+    this.matchups.removeWhere((m) => m.seasonId === seasonId);
+    this.rounds.removeWhere((r) => r.seasonId === seasonId);
+    this.seasons.remove(seasonId);
   }
 
   watchMatchupsFor(peachId: string): Observable<Matchup[]> {

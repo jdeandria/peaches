@@ -32,6 +32,8 @@ import { SequentialIdGenerator } from '../../domain/core/ids';
 import { sharedExercisesOf, sharedExerciseToJson } from '../../domain/models/crate-exercise';
 import { routineFromJson, routineToJson } from '../../domain/models/routine';
 import { categoryWeights, DEFAULT_RULES, rulesToJson } from '../../domain/models/scoring';
+import { seasonFromJson } from '../../domain/models/season';
+import { RoundRobinScheduler } from '../../domain/services/round-robin-scheduler';
 import {
   exerciseLogEntry,
   setLog,
@@ -197,6 +199,7 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
   it('a Peach creates a Crate and becomes its owner, but can’t make themselves owner of another', async () => {
     const service = new CrateService(
       new FirestoreCrateRepository(client('c')),
+      new FirestoreSeasonRepository(client('c')),
       new SequentialIdGenerator('crate'),
     );
     const crate = await service.createCrate({ ownerPeachId: 'c', name: 'Mine', now });
@@ -222,7 +225,11 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
 
   it('owners add and remove bots on the Crate; members can’t', async () => {
     const service = (uid: string) =>
-      new CrateService(new FirestoreCrateRepository(client(uid)), new SequentialIdGenerator(uid));
+      new CrateService(
+        new FirestoreCrateRepository(client(uid)),
+        new FirestoreSeasonRepository(client(uid)),
+        new SequentialIdGenerator(uid),
+      );
     const bot = await service('a').addBot({
       crateId: 'c1',
       peachId: 'a',
@@ -491,6 +498,104 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     ).rejects.toThrow();
     await expect(setDoc(ref(client('a'), 'a_2026-10-19'), plan('a'))).rejects.toThrow();
     await expect(deleteDoc(ref(client('b'), 'b_2026-10-12'))).rejects.toThrow();
+  });
+
+  it('the owner deletes a Crate with everything under it; nobody else can', async () => {
+    const under = (db: Firestore, ...path: string[]) => doc(db, COLLECTIONS.crates, 'c1', ...path);
+    const season = (db: Firestore, ...path: string[]) =>
+      doc(db, COLLECTIONS.seasons, 's1', ...path);
+    const all = [
+      (db: Firestore) => under(db, COLLECTIONS.sharedLogs, 'l1'),
+      (db: Firestore) => under(db, COLLECTIONS.sharedExercises, 'x__b'),
+      (db: Firestore) => under(db, COLLECTIONS.ballots, 'b'),
+      (db: Firestore) => under(db, COLLECTIONS.disputes, 'd1'),
+      (db: Firestore) => season(db, COLLECTIONS.rounds, 'r1'),
+      (db: Firestore) => season(db, COLLECTIONS.matchups, 'm1'),
+      (db: Firestore) => season(db, COLLECTIONS.commitments, 'r1_b'),
+      (db: Firestore) => under(db, COLLECTIONS.memberships, 'b'),
+      (db: Firestore) => season(db),
+      (db: Firestore) => under(db),
+    ];
+    await seed(async (db) => {
+      await setDoc(season(db), {
+        id: 's1',
+        crateId: 'c1',
+        name: 'S',
+        startWeek: '2026-10-12',
+        weeks: 1,
+        participantIds: ['a', 'b'],
+        rules: rulesToJson(DEFAULT_RULES),
+        status: 'active',
+        createdAt: now.toISOString(),
+      });
+      for (const ref of all.slice(0, 7)) await setDoc(ref(db), { peachId: 'b', status: 'open' });
+      await setDoc(doc(db, COLLECTIONS.workoutLogs, 'l1'), submitted('b'));
+    });
+    // Not a member's to delete, nor an outsider's (b's own log copy aside).
+    for (const ref of all.slice(1)) await expect(deleteDoc(ref(client('b')))).rejects.toThrow();
+    for (const ref of all) await expect(deleteDoc(ref(client('c')))).rejects.toThrow();
+    // Not even its owner's, piece by piece: only the whole Crate, for good.
+    for (const ref of all) await expect(deleteDoc(ref(client('a')))).rejects.toThrow();
+    const mark = (uid: string, deleting: boolean) => updateDoc(under(client(uid)), { deleting });
+    await setDoc(
+      under(client('a'), COLLECTIONS.memberships, 'b'),
+      { role: 'admin' },
+      { merge: true },
+    );
+    await expect(mark('b', true)).rejects.toThrow();
+    await mark('a', true);
+    await expect(mark('a', false)).rejects.toThrow();
+
+    const service = new CrateService(
+      new FirestoreCrateRepository(client('a')),
+      new FirestoreSeasonRepository(client('a')),
+      new SequentialIdGenerator('a'),
+    );
+    await service.deleteCrate('c1', 'a');
+    await loadRules(OPEN_RULES);
+    for (const ref of all) expect((await getDoc(ref(client(null)))).exists()).toBe(false);
+    await loadRules(RULES);
+    // b's own workout is still theirs, and deletes though its copy is gone.
+    const logs = new FirestoreWorkoutLogRepository(client('b'));
+    const log = await logs.getById('l1');
+    expect(log?.sharedWith).toEqual(['c1']);
+    await logs.delete(log!);
+    expect(await logs.getById('l1')).toBeNull();
+  });
+
+  it('managers change a Season’s name, start and length, but not weeks under way', async () => {
+    const repo = (uid: string) => new FirestoreSeasonRepository(client(uid));
+    const season = seasonFromJson({
+      id: 's1',
+      crateId: 'c1',
+      name: 'S',
+      startWeek: '2026-10-12',
+      weeks: 3,
+      participantIds: ['a', 'b'],
+      rules: rulesToJson(DEFAULT_RULES),
+      status: 'scheduled',
+      createdAt: now.toISOString(),
+    });
+    const schedule = new RoundRobinScheduler(new SequentialIdGenerator('s')).schedule(season);
+    await repo('a').save(season);
+    await repo('a').saveSchedule(schedule.rounds, schedule.matchups);
+    const week = (i: number) => ({
+      rounds: [schedule.rounds[i]],
+      matchups: schedule.matchups.filter((m) => m.roundId === schedule.rounds[i].id),
+    });
+    const none = { rounds: [], matchups: [] };
+
+    const shorter = { ...season, name: 'Short', weeks: 2 };
+    await expect(repo('b').reschedule(shorter, week(2), none)).rejects.toThrow();
+    await expect(repo('b').save({ ...season, name: 'Mine' })).rejects.toThrow();
+    await repo('a').reschedule(shorter, week(2), none);
+    expect(await repo('a').roundsOf('s1')).toHaveLength(2);
+    await repo('a').reschedule(season, none, week(2));
+    expect(await repo('a').roundsOf('s1')).toHaveLength(3);
+
+    // Opened by any member's device; then it stays.
+    await repo('b').saveRound({ ...schedule.rounds[0], status: 'open' });
+    await expect(repo('a').reschedule(season, week(0), none)).rejects.toThrow();
   });
 
   it('a Season’s frozen rules cannot change', async () => {

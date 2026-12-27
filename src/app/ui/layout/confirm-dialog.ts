@@ -15,6 +15,8 @@ export interface ConfirmData {
   readonly message: string;
   /** The confirming button's label, a verb: "Dispute", "Leave". */
   readonly action: string;
+  /** Destroys something: the button is red, and Cancel has the focus. */
+  readonly destructive?: boolean;
 }
 
 /** Asks before something that can't be undone. Closes with true to go ahead. */
@@ -27,15 +29,26 @@ export interface ConfirmData {
       <p class="pch-body-medium">{{ data.message }}</p>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button matButton type="button" [mat-dialog-close]="false">Cancel</button>
-      <button matButton="filled" type="button" [mat-dialog-close]="true" cdkFocusInitial>
-        {{ data.action }}
-      </button>
+      @if (data.destructive) {
+        <button matButton type="button" [mat-dialog-close]="false" cdkFocusInitial>Cancel</button>
+        <button matButton="filled" type="button" class="destructive" [mat-dialog-close]="true">
+          {{ data.action }}
+        </button>
+      } @else {
+        <button matButton type="button" [mat-dialog-close]="false">Cancel</button>
+        <button matButton="filled" type="button" [mat-dialog-close]="true" cdkFocusInitial>
+          {{ data.action }}
+        </button>
+      }
     </mat-dialog-actions>`,
   styles: `
     p {
       margin: 0;
       color: var(--mat-sys-on-surface-variant);
+    }
+    .destructive {
+      --mat-button-filled-container-color: var(--mat-sys-error);
+      --mat-button-filled-label-text-color: var(--mat-sys-on-error);
     }
   `,
 })
