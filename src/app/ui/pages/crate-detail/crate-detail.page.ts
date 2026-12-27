@@ -31,6 +31,7 @@ import { ButtonGroup, ButtonGroupOption } from '../../expressive/button-group';
 import { LoadingIndicator } from '../../expressive/loading-indicator';
 import { ShapedAvatar } from '../../expressive/shaped-avatar';
 import { Fmt } from '../../format';
+import { confirmDialog } from '../../layout/confirm-dialog';
 import { EmptyState } from '../../layout/empty-state';
 import { ListCard } from '../../layout/list-card';
 import { ListRow } from '../../layout/list-row';
@@ -45,6 +46,7 @@ import { CrateTitle, rememberCrate } from '../crates/crate-switcher';
 import { DisputeCard } from '../workout/dispute-card';
 import { MatchupCard } from '../matchup/matchup-card';
 import { AddBotData, AddBotDialog } from './add-bot-dialog';
+import { EditSeasonData, EditSeasonDialog } from './edit-season-dialog';
 import { NewSeasonDialog } from './new-season-dialog';
 
 /** A Season's week as shown in the Weeks list. */
@@ -240,11 +242,21 @@ export class CrateDetailPage {
     (id, app) => app.crates.getById(id),
   );
 
+  /** The Crate is being deleted; then, once it's out of my Crates, this page goes. */
+  protected readonly deleting = signal(false);
+  private readonly deleted = signal(false);
+
   constructor() {
     // The Crates tab reopens the Crate last looked at.
     effect(() => {
       const c = this.crate.value();
       if (c) rememberCrate(c.id);
+    });
+    // Leaving any sooner, the Crates tab could open the deleted Crate again.
+    effect(() => {
+      if (!this.deleted()) return;
+      if (this.state.myCrates.value()?.some((c) => c.id === this.crateId())) return;
+      void this.router.navigate(['/crates'], { replaceUrl: true });
     });
   }
 
@@ -287,7 +299,8 @@ export class CrateDetailPage {
   });
 
   private readonly seasons = this.state.watch(
-    () => this.crateId(),
+    // Stops before a deletion takes away the right to read them.
+    () => (this.deleting() ? undefined : this.crateId()),
     (id, app) => app.seasons.watchForCrate(id),
   );
 
@@ -525,6 +538,38 @@ export class CrateDetailPage {
       playing ? `Removed ${bot.name}: it forfeits the rest of the Season.` : `Removed ${bot.name}.`,
       () => void this.state.run((app) => app.crateService.restoreBot(crate.id, me, bot.id)),
     );
+  }
+
+  protected editSeason(): void {
+    const season = this.season();
+    const rounds = this.data()?.rounds;
+    if (!season || !rounds) return;
+    this.dialog.open<EditSeasonDialog, EditSeasonData>(EditSeasonDialog, {
+      data: { season, started: rounds.filter((r) => r.status !== 'scheduled').length },
+      width: '440px',
+      maxWidth: 'calc(100vw - 32px)',
+    });
+  }
+
+  protected async deleteCrate(crate: Crate): Promise<void> {
+    const me = this.me();
+    if (!me) return;
+    const go = await confirmDialog(this.dialog, {
+      title: `Delete ${crate.name}?`,
+      message:
+        'It goes for everyone in it, with its Seasons, standings and votes. ' +
+        'Peaches keep their own workouts. This can’t be undone.',
+      action: 'Delete',
+      destructive: true,
+    });
+    if (!go) return;
+    this.deleting.set(true);
+    const done = await this.state.run(async (app) => {
+      await app.crateService.deleteCrate(crate.id, me);
+      return true;
+    }, `Deleted ${crate.name}.`);
+    if (done) this.deleted.set(true);
+    else this.deleting.set(false);
   }
 
   protected newSeason(crate: Crate): void {

@@ -20,7 +20,7 @@ import { SharedExercise } from './models/crate-exercise';
 import { Dispute, DisputeVote } from './models/dispute';
 import { Peach } from './models/peach';
 import { Routine } from './models/routine';
-import { Matchup, Round, Season } from './models/season';
+import { Matchup, Round, Schedule, Season } from './models/season';
 import { WeekPlan } from './models/week-plan';
 import { WorkoutLog } from './models/workout-log';
 
@@ -38,6 +38,18 @@ export interface CrateRepository {
   membershipsOf(crateId: string): Promise<CrateMembership[]>;
   membershipsFor(peachId: string): Promise<CrateMembership[]>;
   saveMembership(membership: CrateMembership): Promise<void>;
+  /**
+   * Marks a Crate as being deleted, for good: only then can its contents be.
+   * Safe to call again.
+   */
+  beginDelete(crateId: string): Promise<void>;
+  /**
+   * Deletes a Crate and everything kept under it: shared logs, exercises,
+   * ballots, disputes and memberships. The Crate itself goes last, so a
+   * deletion cut short can be run again. Call {@link beginDelete} and delete its
+   * Seasons ({@link SeasonRepository.delete}) first.
+   */
+  delete(crateId: string): Promise<void>;
   /** Crates in which `peachId` has an active membership, sorted by name. */
   watchCratesFor(peachId: string): Observable<Crate[]>;
 }
@@ -62,6 +74,10 @@ export interface SeasonRepository {
   matchupsFor(peachId: string): Promise<Matchup[]>;
   saveMatchup(matchup: Matchup): Promise<void>;
   saveSchedule(rounds: readonly Round[], matchups: readonly Matchup[]): Promise<void>;
+  /** Saves a Season with weeks taken off and put on its schedule, all at once. */
+  reschedule(season: Season, removed: Schedule, added: Schedule): Promise<void>;
+  /** Deletes a Season with its rounds, matchups and commitments. */
+  delete(seasonId: string): Promise<void>;
   watchMatchupsFor(peachId: string): Observable<Matchup[]>;
 
   /**

@@ -1,5 +1,5 @@
 @let c = crate.value();
-@if (c === undefined) {
+@if (c === undefined || deleting()) {
   <pch-loading-indicator class="page-loading" />
 } @else if (c === null) {
   <pch-page title="Crate" showBack backLink="/crates">
@@ -58,7 +58,19 @@
           </div>
           <div secondaryPane>
             @if (season()) {
-              <pch-section title="Weeks" [top]="8" />
+              <pch-section title="Weeks" [top]="8">
+                @if (canManage() && rounds()) {
+                  <button
+                    sectionTrailing
+                    matButton
+                    type="button"
+                    class="edit-season"
+                    (click)="editSeason()"
+                  >
+                    Edit Season
+                  </button>
+                }
+              </pch-section>
               @let roundList = rounds();
               @if (roundList) {
                 <pch-list-card [pchStagger]="2" class="weeks">
@@ -269,6 +281,12 @@
                 </button>
               }
             </pch-list-card>
+          }
+
+          @if (c.ownerPeachId === me()) {
+            <button matButton type="button" class="delete-crate" (click)="deleteCrate(c)">
+              Delete Crate
+            </button>
           }
         </div>
       }

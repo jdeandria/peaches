@@ -19,7 +19,7 @@ import {
   DEFAULT_CRATE_SETTINGS,
   isActiveMembership,
 } from '../domain/models/crate';
-import { CrateRepository } from '../domain/repositories';
+import { CrateRepository, SeasonRepository } from '../domain/repositories';
 import { DomainError } from './errors';
 
 /** Unambiguous characters only: no 0/O or 1/I. */
@@ -34,10 +34,11 @@ export interface CreateCrateArgs {
   readonly settings?: CrateSettings;
 }
 
-/** Crate lifecycle: creation, settings, joining and leaving. */
+/** Crate lifecycle: creation, settings, joining, leaving and deletion. */
 export class CrateService {
   constructor(
     private readonly crates: CrateRepository,
+    private readonly seasons: SeasonRepository,
     private readonly ids: IdGenerator,
     private readonly randomInt: (max: number) => number = secureRandomInt,
   ) {}
@@ -97,6 +98,24 @@ export class CrateService {
       throw new DomainError('Owners cannot leave their Crate. Transfer ownership first.');
     }
     await this.crates.saveMembership({ ...membership, status: 'left' });
+  }
+
+  /**
+   * Deletes a Crate for everyone in it, with its Seasons, votes and disputes.
+   * Only its owner can, and it can't be undone. Members keep their own
+   * workouts and plans. Safe to run again if it was cut short.
+   */
+  async deleteCrate(crateId: string, peachId: string): Promise<void> {
+    const crate = await this.crates.getById(crateId);
+    if (!crate) throw new DomainError('Crate not found.');
+    if (crate.ownerPeachId !== peachId) {
+      throw new DomainError('Only the owner can delete a Crate.');
+    }
+    await this.crates.beginDelete(crateId);
+    for (const season of await this.seasons.forCrate(crateId)) {
+      await this.seasons.delete(season.id);
+    }
+    await this.crates.delete(crateId);
   }
 
   /** Owners and admins change a Crate's settings. */

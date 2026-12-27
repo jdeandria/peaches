@@ -27,6 +27,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  WriteBatch,
   writeBatch,
 } from 'firebase/firestore';
 import { Observable, from, map, switchMap } from 'rxjs';
@@ -73,6 +74,7 @@ import {
   Round,
   roundFromJson,
   roundToJson,
+  Schedule,
   Season,
   seasonFromJson,
   seasonToJson,
@@ -122,6 +124,9 @@ export const COLLECTIONS = {
 /** Firestore `in` filters accept at most 30 values. */
 const WHERE_IN_LIMIT = 30;
 
+/** Documents deleted per batch, well inside Firestore's request limits. */
+const DELETE_BATCH = 200;
+
 type Decode<T> = (json: JsonMap) => T;
 
 function decodeDoc<T>(snap: DocumentSnapshot, decode: Decode<T>): T | null {
@@ -143,6 +148,21 @@ export function chunk<T>(items: Iterable<T>, size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
   return out;
+}
+
+/** Deletes `refs` in order, a batch at a time. */
+async function deleteAll(db: Firestore, refs: readonly DocumentReference[]): Promise<void> {
+  for (const part of chunk(refs, DELETE_BATCH)) {
+    const batch = writeBatch(db);
+    for (const ref of part) batch.delete(ref);
+    await batch.commit();
+  }
+}
+
+/** Every document in `cols`. */
+async function refsIn(cols: readonly CollectionReference[]): Promise<DocumentReference[]> {
+  const snaps = await Promise.all(cols.map((col) => getDocs(col)));
+  return snaps.flatMap((snap) => snap.docs.map((d) => d.ref));
 }
 
 /** UTF-16 code-unit order (not locale order), so every client sorts alike. */
@@ -281,6 +301,38 @@ export class FirestoreCrateRepository implements CrateRepository {
     );
   }
 
+  /** The rules let the mark be set once, by the owner, and never cleared. */
+  async beginDelete(crateId: string): Promise<void> {
+    const ref = doc(this.crates, crateId);
+    if ((await getDoc(ref)).data()?.['deleting'] !== true) {
+      await updateDoc(ref, { deleting: true });
+    }
+  }
+
+  /**
+   * Memberships go after what only members can read, the owner's own last of
+   * them, and then the Crate: until then its owner can run this again.
+   */
+  async delete(crateId: string): Promise<void> {
+    const crate = doc(this.crates, crateId);
+    const contents = await refsIn(
+      [
+        COLLECTIONS.sharedLogs,
+        COLLECTIONS.sharedExercises,
+        COLLECTIONS.ballots,
+        COLLECTIONS.disputes,
+      ].map((name) => collection(crate, name)),
+    );
+    await deleteAll(this.db, contents);
+    const ownerId = (await this.getById(crateId))?.ownerPeachId;
+    const members = await refsIn([this.members(crateId)]);
+    await deleteAll(this.db, [
+      ...members.filter((m) => m.id !== ownerId),
+      ...members.filter((m) => m.id === ownerId),
+      crate,
+    ]);
+  }
+
   /**
    * Watches the Peach's memberships and re-fetches the active Crates on
    * each change. `switchMap` drops a fetch that is overtaken by a newer
@@ -411,8 +463,33 @@ export class FirestoreSeasonRepository implements SeasonRepository {
    * Round with nobody in it.
    */
   async saveSchedule(rounds: readonly Round[], matchups: readonly Matchup[]): Promise<void> {
-    const weeks = new Map(rounds.map((r) => [r.id, r.weekStart]));
     const batch = writeBatch(this.db);
+    this.addSchedule(batch, { rounds, matchups });
+    await batch.commit();
+  }
+
+  /** One batch, for the same reason as {@link saveSchedule}. */
+  async reschedule(season: Season, removed: Schedule, added: Schedule): Promise<void> {
+    const batch = writeBatch(this.db);
+    for (const r of removed.rounds) batch.delete(doc(this.rounds(season.id), r.id));
+    for (const m of removed.matchups) batch.delete(doc(this.matchups(season.id), m.id));
+    this.addSchedule(batch, added);
+    batch.set(doc(this.seasons, season.id), seasonToJson(season));
+    await batch.commit();
+  }
+
+  /** The Season goes last: the rules find its Crate, and so its owner, through it. */
+  async delete(seasonId: string): Promise<void> {
+    const contents = await refsIn([
+      this.commitments(seasonId),
+      this.matchups(seasonId),
+      this.rounds(seasonId),
+    ]);
+    await deleteAll(this.db, [...contents, doc(this.seasons, seasonId)]);
+  }
+
+  private addSchedule(batch: WriteBatch, { rounds, matchups }: Schedule): void {
+    const weeks = new Map(rounds.map((r) => [r.id, r.weekStart]));
     for (const r of rounds) batch.set(doc(this.rounds(r.seasonId), r.id), roundToJson(r));
     for (const m of matchups) {
       batch.set(doc(this.matchups(m.seasonId), m.id), {
@@ -421,7 +498,6 @@ export class FirestoreSeasonRepository implements SeasonRepository {
         weekStart: weeks.get(m.roundId) ?? null,
       });
     }
-    await batch.commit();
   }
 
   watchMatchupsFor(peachId: string): Observable<Matchup[]> {

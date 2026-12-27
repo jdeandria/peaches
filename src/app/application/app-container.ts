@@ -94,7 +94,7 @@ export class AppContainer implements Repositories {
       scoring: this.scoring,
       clock,
     }));
-    this.crateService = new CrateService(this.crates, ids);
+    this.crateService = new CrateService(this.crates, this.seasons, ids);
     this.loggingService = new LoggingService({ logs: this.logs, crates: this.crates, ids });
     this.routineService = new RoutineService(this.routines, ids);
     this.votingService = new VotingService(this.ballots, this.crates);

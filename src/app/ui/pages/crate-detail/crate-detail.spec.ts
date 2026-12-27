@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
@@ -13,6 +14,7 @@ import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../../../testi
 import { CrateSheetData } from '../crates/crate-actions-sheet';
 import { CrateDetailPage, roundViews } from './crate-detail.page';
 import { AddBotDialog } from './add-bot-dialog';
+import { EditSeasonDialog } from './edit-season-dialog';
 import { NewSeasonDialog, startWeekOptions } from './new-season-dialog';
 
 @Component({ template: '' })
@@ -259,6 +261,69 @@ describe('CrateDetailPage', () => {
     expect(bots()).toHaveLength(0);
     const stored = (await backend.container.crates.getById(crate.id))!;
     expect(stored.bots[0].removedAt).not.toBeNull();
+  });
+
+  it('the owner edits a Season; members can’t', async () => {
+    const lifters = await myCrate(backend, 'Lunch Break Lifters');
+    const el = await render(lifters.id);
+    el.querySelector<HTMLButtonElement>('button.edit-season')!.click();
+    await settle();
+    const ref = TestBed.inject(MatDialog).openDialogs[0];
+    const dialog = document.querySelector<HTMLElement>('pch-edit-season-dialog')!;
+    expect(dialog.querySelector('input')?.value).toBe('Strength Block 1');
+    // Not started: it can still move.
+    expect(dialog.querySelectorAll('[role=radio]')).toHaveLength(2);
+    const edit = ref.componentInstance as EditSeasonDialog;
+    edit.name.set('Strength Block 2');
+    edit.startWeek.set('2026-10-12' as LocalDate);
+    edit.weeks.set(2);
+    const closed = firstValueFrom(ref.afterClosed());
+    await edit.save();
+    await closed;
+    await settle();
+    await fixture.whenStable();
+    expect(el.querySelector('.subtitle')?.textContent?.trim()).toBe(
+      'Strength Block 2 · Week 1 of 2',
+    );
+    expect(el.querySelectorAll('.weeks pch-list-row')).toHaveLength(2);
+
+    // Under way now: its name and length only.
+    el.querySelector<HTMLButtonElement>('button.edit-season')!.click();
+    await settle();
+    const again = document.querySelector<HTMLElement>('pch-edit-season-dialog')!;
+    expect(again.querySelectorAll('[role=radio]')).toHaveLength(0);
+    expect(again.textContent).toContain('Length: 2 weeks');
+    TestBed.inject(MatDialog).closeAll();
+
+    const warriors = await myCrate(backend, 'Weekend Warriors');
+    expect((await render(warriors.id)).querySelector('button.edit-season')).toBeNull();
+  });
+
+  it('the owner deletes a Crate, once they confirm; members can’t', async () => {
+    const warriors = await myCrate(backend, 'Weekend Warriors');
+    expect((await render(warriors.id, 'peaches')).querySelector('button.delete-crate')).toBeNull();
+
+    const lifters = await myCrate(backend, 'Lunch Break Lifters');
+    const el = await render(lifters.id, 'peaches');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+    const answer = async (label: string) => {
+      el.querySelector<HTMLButtonElement>('button.delete-crate')!.click();
+      await settle();
+      const dialog = document.querySelector<HTMLElement>('pch-confirm-dialog')!;
+      expect(dialog.textContent).toContain('Delete Lunch Break Lifters?');
+      const closed = firstValueFrom(TestBed.inject(MatDialog).openDialogs[0].afterClosed());
+      Array.from(dialog.querySelectorAll('button'))
+        .find((b) => b.textContent?.trim() === label)!
+        .click();
+      await closed;
+      await settle();
+      await fixture.whenStable();
+    };
+    await answer('Cancel');
+    expect(await backend.container.crates.getById(lifters.id)).not.toBeNull();
+    await answer('Delete');
+    expect(await backend.container.crates.getById(lifters.id)).toBeNull();
+    expect(navigate).toHaveBeenCalledWith(['/crates'], { replaceUrl: true });
   });
 
   it('says when a Crate does not exist', async () => {

@@ -115,6 +115,35 @@ export function runLifecycleSuite(
       await expect(app.crateService.leave(crate.id, 'a')).rejects.toBeInstanceOf(DomainError);
     });
 
+    it('only the owner deletes a Crate, and its Seasons go with it; workouts stay', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const season = await app.seasonService.createSeason({
+        crate,
+        name: 'S',
+        startWeek: localDate(2026, 10, 5),
+        weeks: 2,
+        now,
+      });
+      const log = await logSession('b', utc(10, 9, 8), run(5));
+      expect(log.sharedWith).toEqual([crate.id]);
+      await expect(app.crateService.deleteCrate(crate.id, 'b')).rejects.toBeInstanceOf(DomainError);
+
+      await app.crateService.deleteCrate(crate.id, 'a');
+      expect(await app.crates.getById(crate.id)).toBeNull();
+      expect(await app.crates.getByInviteCode(crate.inviteCode)).toBeNull();
+      expect(await app.crates.membershipsOf(crate.id)).toEqual([]);
+      expect(await firstValueFrom(app.crates.watchCratesFor('b'))).toEqual([]);
+      expect(await app.seasons.getById(season.id)).toBeNull();
+      expect(await app.seasons.roundsOf(season.id)).toEqual([]);
+      expect(await app.seasons.matchupsFor('b')).toEqual([]);
+
+      // Their own workout is untouched, and can still be edited and deleted.
+      const edited = await app.loggingService.recordEntry(log.id, run(6));
+      expect(edited.sharedWith).toEqual([]);
+      await app.loggingService.deleteLog(log.id, 'b');
+      await app.seasonService.syncPeach('b', now);
+    });
+
     it('watchCratesFor reflects memberships', async () => {
       const crate = await crateWithMembers(['a', 'b']);
       const first = await firstValueFrom(app.crates.watchCratesFor('b'));
@@ -742,6 +771,112 @@ export function runLifecycleSuite(
       await app.seasonService.syncSeason(season.id, utc(10, 27));
       expect(await statuses()).toEqual(['closed', 'closed', 'closed']);
       expect((await app.seasons.getById(season.id))?.status).toBe('complete');
+    });
+
+    describe('updateSeason', () => {
+      async function scheduled(weeks = 4) {
+        const crate = await crateWithMembers(['a', 'b', 'c']);
+        const season = await app.seasonService.createSeason({
+          crate,
+          name: 'S',
+          startWeek: localDate(2026, 10, 12),
+          weeks,
+          now,
+        });
+        const change = (args: Partial<typeof season>, at = now, peachId = 'a') =>
+          app.seasonService.updateSeason({
+            seasonId: season.id,
+            peachId,
+            name: 'S',
+            startWeek: season.startWeek,
+            weeks,
+            now: at,
+            ...args,
+          });
+        /** Each week's start and who plays whom. */
+        const schedule = async () => {
+          const matchups = await app.seasons.matchupsOf(season.id);
+          return (await app.seasons.roundsOf(season.id)).map((r) => ({
+            id: r.id,
+            weekStart: r.weekStart,
+            pairs: matchups
+              .filter((m) => m.roundId === r.id)
+              .map((m) => `${m.homePeachId}-${m.awayPeachId}`)
+              .sort(),
+          }));
+        };
+        return { season, change, schedule };
+      }
+
+      it('is for managers', async () => {
+        const { change } = await scheduled();
+        await expect(change({ name: 'Mine' }, now, 'b')).rejects.toBeInstanceOf(DomainError);
+      });
+
+      it('renames without touching the schedule; a blank name changes nothing', async () => {
+        const { season, change, schedule } = await scheduled();
+        const before = await schedule();
+        await change({ name: ' Block 2 ' });
+        expect((await app.seasons.getById(season.id))?.name).toBe('Block 2');
+        await change({ name: ' ' });
+        expect((await app.seasons.getById(season.id))?.name).toBe('Block 2');
+        expect(await schedule()).toEqual(before);
+      });
+
+      it('gets shorter and longer, keeping the weeks it has', async () => {
+        const { change, schedule } = await scheduled(4);
+        const before = await schedule();
+        await change({ weeks: 2 });
+        expect(await schedule()).toEqual(before.slice(0, 2));
+        await change({ weeks: 5 });
+        const after = await schedule();
+        expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+        expect(after.map((r) => r.weekStart)).toEqual([
+          '2026-10-12',
+          '2026-10-19',
+          '2026-10-26',
+          '2026-11-02',
+          '2026-11-09',
+        ]);
+        // The same pairings the longer Season would have had from the start.
+        expect(after.slice(2, 4).map((r) => r.pairs)).toEqual(
+          before.slice(2, 4).map((r) => r.pairs),
+        );
+        await expect(change({ weeks: 13 })).rejects.toBeInstanceOf(DomainError);
+        await expect(change({ weeks: 0 })).rejects.toBeInstanceOf(DomainError);
+      });
+
+      it('moves until it starts', async () => {
+        const { season, change, schedule } = await scheduled(2);
+        const before = await schedule();
+        await change({ startWeek: localDate(2026, 10, 19) });
+        const moved = await schedule();
+        expect(moved.map((r) => r.weekStart)).toEqual(['2026-10-19', '2026-10-26']);
+        expect(moved.map((r) => r.pairs)).toEqual(before.map((r) => r.pairs));
+        await expect(change({ startWeek: localDate(2026, 10, 20) })).rejects.toBeInstanceOf(
+          DomainError,
+        );
+        // Started, even if no device has opened the week yet.
+        await expect(
+          change({ startWeek: localDate(2026, 10, 26) }, utc(10, 20)),
+        ).rejects.toBeInstanceOf(DomainError);
+        expect((await app.seasons.getById(season.id))?.startWeek).toBe('2026-10-19');
+      });
+
+      it('never drops a week that has started, and ends once none are left to play', async () => {
+        const { season, change } = await scheduled(4);
+        // Week 1 closed, week 2 open.
+        await app.seasonService.syncSeason(season.id, utc(10, 21));
+        await expect(change({ weeks: 1 }, utc(10, 21))).rejects.toBeInstanceOf(DomainError);
+        expect((await change({ weeks: 3 }, utc(10, 21))).status).toBe('active');
+        // Closed early by its manager: cutting the rest ends the Season.
+        const rounds = await app.seasons.roundsOf(season.id);
+        await app.seasonService.closeRound(rounds[1].id);
+        expect((await change({ weeks: 2 }, utc(10, 21))).status).toBe('complete');
+        // Over: only its name changes.
+        await expect(change({ weeks: 5 }, utc(10, 21))).rejects.toBeInstanceOf(DomainError);
+        expect((await change({ weeks: 2, name: 'Done' }, utc(10, 21))).name).toBe('Done');
+      });
     });
 
     it('one workout scores in every crate, each with its own rules', async () => {

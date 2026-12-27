@@ -1,12 +1,6 @@
 import { IdGenerator } from '../core/ids';
 import { addDays } from '../core/local-date';
-import { matchup, Matchup, Round, Season } from '../models/season';
-
-/** The rounds and matchups produced for a Season. */
-export interface Schedule {
-  readonly rounds: readonly Round[];
-  readonly matchups: readonly Matchup[];
-}
+import { matchup, Matchup, Round, Schedule, Season } from '../models/season';
 
 export function matchupsIn(schedule: Schedule, round: Round): Matchup[] {
   return schedule.matchups.filter((m) => m.roundId === round.id);

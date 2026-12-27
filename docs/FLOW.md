@@ -117,13 +117,17 @@ subtitle is the Season and its week ("Autumn Kick-off · Week 3 of 6"), and
 - **Season**: disputes waiting for your vote; **This week**, your matchup
   card (or why there isn't one); **Standings**; **Weeks**, each with your
   opponent and result ("vs Ada · Won 207.2–79.3"); and **Rules**, the
-  vote on what each workout is worth.
+  vote on what each workout is worth. Owners and admins **Edit Season**
+  beside Weeks: its name, its length (down to the weeks that have
+  started) and, until it starts, its first week.
 - **Activity**: recent workouts and every exercise members have logged.
 - **Peaches**: the Crate's description, the **invite code** (tap to share
   or copy), the members, and **Bots**. Owners and admins **Add a bot**
   (a name, how hard it trains and what it likes; up to 7) and swipe one
   left to remove it, with Undo. A bot plays from the next Season, and its
   workouts show in Activity like anyone's (its numbers can't be disputed).
+  At the end, its owner can **Delete Crate**, for everyone, after
+  confirming.
 
 The **matchup** page leads with the same matchup card (not a link there),
 then how the score adds up (workouts, then plan bonus or penalty), points
@@ -172,5 +176,7 @@ cannot install (Firefox on desktop).
 - **Invite someone**: Crates → Peaches → Code.
 - **Play without friends**: Crates → Peaches → Add a bot (a few), then
   Season.
+- **Change a Season**: Crates → Season → Edit Season.
+- **Delete a Crate** you own: Crates → Peaches → Delete Crate.
 - **Set up your equipment**: You → Gear → Add.
 - **Sign out**: You → Settings → Sign out.
