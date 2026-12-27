@@ -130,6 +130,22 @@ test('plan a routine, launch it and tick it off, resting between sets', async ({
   await expect(page.getByText('Set 2 of 3', { exact: true })).toBeVisible();
 });
 
+test('the exercise picker only scrolls up and down', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('radio', { name: 'Next week' }).click();
+  await page.getByRole('button', { name: 'Plan a workout on Tue, Oct 20' }).click();
+  const picker = page.getByRole('dialog');
+  // A routine's delete button fits beside it.
+  await expect(picker.getByRole('button', { name: /^Delete routine/ }).first()).toBeInViewport({
+    ratio: 1,
+  });
+  const results = picker.locator('.results');
+  expect(await results.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await picker.getByRole('searchbox').fill('w'.repeat(80));
+  await expect(picker.getByRole('button', { name: /Create/ })).toBeVisible();
+  expect(await results.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+});
+
 test('repeat this week as next week’s plan, and take a workout off it', async ({ page }) => {
   await openApp(page, '/?week=next');
   await page.getByRole('button', { name: 'Repeat this week' }).click();

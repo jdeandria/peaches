@@ -370,7 +370,8 @@ export function openExercisePicker(
       min-height: 0;
       margin: 0 -8px;
       padding: 0 8px 16px;
-      overflow-y: auto;
+      /* Up and down only: left alone, scrolling one way allows the other too. */
+      overflow: hidden auto;
       overscroll-behavior: contain;
     }
     .clear {
@@ -484,6 +485,7 @@ export function openExercisePicker(
       flex: 1;
       flex-direction: column;
       min-width: 0;
+      overflow-wrap: anywhere;
     }
     .muted {
       color: var(--mat-sys-on-surface-variant);
@@ -494,6 +496,11 @@ export function openExercisePicker(
     .starter {
       display: flex;
       align-items: center;
+    }
+    /* Leaves room for the delete button. */
+    .starter .row {
+      flex: 1;
+      min-width: 0;
     }
     .tag {
       margin-inline-start: 6px;
