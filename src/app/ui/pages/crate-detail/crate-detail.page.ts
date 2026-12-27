@@ -46,8 +46,8 @@ import { CrateTitle, rememberCrate } from '../crates/crate-switcher';
 import { DisputeCard } from '../workout/dispute-card';
 import { MatchupCard } from '../matchup/matchup-card';
 import { AddBotData, AddBotDialog } from './add-bot-dialog';
-import { EditSeasonData, EditSeasonDialog } from './edit-season-dialog';
-import { NewSeasonDialog } from './new-season-dialog';
+import { EditSeasonData, EditSeasonDialog, SeasonAction } from './edit-season-dialog';
+import { NewSeasonData, NewSeasonDialog } from './new-season-dialog';
 
 /** A Season's week as shown in the Weeks list. */
 export interface RoundView {
@@ -308,7 +308,8 @@ export class CrateDetailPage {
   protected readonly season = computed<Season | null | undefined>(() => {
     const list = this.seasons.value();
     if (list === undefined) return undefined;
-    return list.find(isSeasonOpen) ?? list[0] ?? null;
+    // A cancelled one is being deleted.
+    return list.find(isSeasonOpen) ?? list.find((s) => s.status !== 'cancelled') ?? null;
   });
 
   private readonly seasonData = this.state.query(
@@ -540,15 +541,43 @@ export class CrateDetailPage {
     );
   }
 
-  protected editSeason(): void {
+  protected editSeason(crate: Crate): void {
     const season = this.season();
     const rounds = this.data()?.rounds;
     if (!season || !rounds) return;
-    this.dialog.open<EditSeasonDialog, EditSeasonData>(EditSeasonDialog, {
-      data: { season, started: rounds.filter((r) => r.status !== 'scheduled').length },
-      width: '440px',
-      maxWidth: 'calc(100vw - 32px)',
+    this.dialog
+      .open<EditSeasonDialog, EditSeasonData, Season | SeasonAction>(EditSeasonDialog, {
+        data: {
+          season,
+          started: rounds.filter((r) => r.status !== 'scheduled').length,
+          owner: crate.ownerPeachId === this.me(),
+        },
+        width: '440px',
+        maxWidth: 'calc(100vw - 32px)',
+      })
+      .afterClosed()
+      .subscribe((result) => {
+        if (result === 'reset') this.newSeason(crate, season);
+        else if (result === 'delete') void this.deleteSeason(season);
+      });
+  }
+
+  private async deleteSeason(season: Season): Promise<void> {
+    const me = this.me();
+    if (!me) return;
+    const go = await confirmDialog(this.dialog, {
+      title: `Delete ${season.name}?`,
+      message:
+        'Its weeks, results and standings go for everyone in the Crate. ' +
+        'Peaches keep their own workouts. This can’t be undone.',
+      action: 'Delete',
+      destructive: true,
     });
+    if (!go) return;
+    await this.state.run(
+      (app) => app.seasonService.deleteSeason(season.id, me),
+      `Deleted ${season.name}.`,
+    );
   }
 
   protected async deleteCrate(crate: Crate): Promise<void> {
@@ -572,9 +601,10 @@ export class CrateDetailPage {
     else this.deleting.set(false);
   }
 
-  protected newSeason(crate: Crate): void {
-    this.dialog.open(NewSeasonDialog, {
-      data: crate,
+  /** Starts a Season, or starts `resets` over. */
+  protected newSeason(crate: Crate, resets?: Season): void {
+    this.dialog.open<NewSeasonDialog, NewSeasonData>(NewSeasonDialog, {
+      data: { crate, resets },
       width: '440px',
       maxWidth: 'calc(100vw - 32px)',
     });

@@ -879,6 +879,80 @@ export function runLifecycleSuite(
       });
     });
 
+    describe('deleteSeason and resetSeason', () => {
+      /** A Season a week in: b won week 1. */
+      async function played() {
+        const crate = await crateWithMembers(['a', 'b']);
+        const season = await app.seasonService.createSeason({
+          crate,
+          name: 'S',
+          startWeek: localDate(2026, 10, 5),
+          weeks: 3,
+          now,
+        });
+        const log = await logSession('b', utc(10, 9, 8), run(5));
+        await app.seasonService.syncSeason(season.id, utc(10, 13));
+        const wins = async (id: string) =>
+          (await app.seasonService.standings(id)).map((s) => s.wins).sort();
+        expect(await wins(season.id)).toEqual([0, 1]);
+        return { crate, season, log, wins };
+      }
+
+      it('the owner deletes a Season; workouts stay, and another can start', async () => {
+        const { crate, season, log } = await played();
+        await expect(app.seasonService.deleteSeason(season.id, 'b')).rejects.toBeInstanceOf(
+          DomainError,
+        );
+        await app.seasonService.deleteSeason(season.id, 'a');
+        expect(await app.seasons.forCrate(crate.id)).toEqual([]);
+        expect(await app.seasons.roundsOf(season.id)).toEqual([]);
+        expect(await app.seasons.matchupsFor('a')).toEqual([]);
+        expect(await app.logs.getShared(crate.id, log.id)).not.toBeNull();
+        const next = await app.seasonService.createSeason({
+          crate,
+          name: 'Next',
+          startWeek: localDate(2026, 10, 19),
+          weeks: 1,
+          now: utc(10, 13),
+        });
+        expect(next.status).toBe('scheduled');
+      });
+
+      it('the owner starts a Season over, with who is here and the vote now', async () => {
+        const { crate, season, wins } = await played();
+        await app.crateService.joinByInviteCode(crate.inviteCode, 'c', now);
+        await app.votingService.castBallot(crate.id, 'a', rules({ ride: 100 }), now);
+        const args = {
+          seasonId: season.id,
+          peachId: 'a',
+          name: 'S',
+          startWeek: localDate(2026, 10, 12),
+          weeks: 2,
+          now: utc(10, 13),
+        };
+        await expect(
+          app.seasonService.resetSeason({ ...args, peachId: 'b' }),
+        ).rejects.toBeInstanceOf(DomainError);
+        // Refused before anything is lost.
+        await expect(app.seasonService.resetSeason({ ...args, weeks: 0 })).rejects.toBeInstanceOf(
+          DomainError,
+        );
+        expect(await wins(season.id)).toEqual([0, 1]);
+
+        const fresh = await app.seasonService.resetSeason(args);
+        expect((await app.seasons.forCrate(crate.id)).map((s) => s.id)).toEqual([fresh.id]);
+        expect(await app.seasons.roundsOf(season.id)).toEqual([]);
+        expect(fresh.participantIds).toEqual(['a', 'b', 'c']);
+        expect(fresh.rules.weights).toEqual(categoryWeights({ ride: 100 }));
+        expect(await wins(fresh.id)).toEqual([0, 0, 0]);
+        await app.seasonService.syncSeason(fresh.id, utc(10, 13));
+        expect((await app.seasons.roundsOf(fresh.id)).map((r) => r.status)).toEqual([
+          'open',
+          'scheduled',
+        ]);
+      });
+    });
+
     it('one workout scores in every crate, each with its own rules', async () => {
       const runners = await crateWithMembers(['a', 'b'], 'Runners');
       const lifters = await crateWithMembers(['a', 'b'], 'Lifters');

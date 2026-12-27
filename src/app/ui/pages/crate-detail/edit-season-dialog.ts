@@ -28,11 +28,18 @@ export interface EditSeasonData {
   readonly season: Season;
   /** How many of its weeks have started: it can't get shorter than that. */
   readonly started: number;
+  /** Whether I own the Crate, so can reset or delete the Season. */
+  readonly owner: boolean;
 }
+
+/** What to do with the Season instead of editing it: each asks first. */
+export type SeasonAction = 'reset' | 'delete';
 
 /**
  * Changes a Season: its name; its length while it's open; and, until its
  * first week starts, when it starts. Who plays and the rules stay frozen.
+ * Its Crate's owner can also reset or delete it: the dialog closes with the
+ * {@link SeasonAction}.
  */
 @Component({
   selector: 'pch-edit-season-dialog',
@@ -85,6 +92,16 @@ export interface EditSeasonData {
           Who plays and what workouts are worth stay as they were when the Season was scheduled.
         </p>
       }
+      @if (data.owner) {
+        <div class="danger">
+          <button matButton type="button" [disabled]="busy()" (click)="ref.close('reset')">
+            Reset Season
+          </button>
+          <button matButton type="button" [disabled]="busy()" (click)="ref.close('delete')">
+            Delete Season
+          </button>
+        </div>
+      }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button matButton type="button" mat-dialog-close [disabled]="busy()">Cancel</button>
@@ -119,6 +136,13 @@ export interface EditSeasonData {
       margin: 8px 0 0;
       color: var(--mat-sys-on-surface-variant);
     }
+    .danger {
+      display: flex;
+      flex-wrap: wrap;
+      margin: 16px -12px 0;
+      --mat-button-text-label-text-color: var(--mat-sys-error);
+      --mat-button-text-state-layer-color: var(--mat-sys-error);
+    }
     .dates {
       margin: 0;
     }
@@ -126,8 +150,8 @@ export interface EditSeasonData {
 })
 export class EditSeasonDialog {
   private readonly state = inject(AppState);
-  private readonly ref = inject(MatDialogRef<EditSeasonDialog>);
-  private readonly data = inject<EditSeasonData>(MAT_DIALOG_DATA);
+  protected readonly ref = inject(MatDialogRef<EditSeasonDialog>);
+  protected readonly data = inject<EditSeasonData>(MAT_DIALOG_DATA);
   private readonly season = this.data.season;
 
   protected readonly open = isSeasonOpen(this.season);

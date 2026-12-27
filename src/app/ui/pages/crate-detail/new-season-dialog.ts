@@ -16,7 +16,7 @@ import { addDays, LocalDate, startOfWeek } from '../../../domain/core/local-date
 import { activeBots } from '../../../domain/models/bot';
 import { Crate } from '../../../domain/models/crate';
 import { SCORING_CATEGORIES } from '../../../domain/models/scoring';
-import { MAX_SEASON_WEEKS } from '../../../domain/models/season';
+import { MAX_SEASON_WEEKS, Season } from '../../../domain/models/season';
 import { AppState } from '../../../state/app-state';
 import { ButtonGroup, ButtonGroupOption } from '../../expressive/button-group';
 import { Fmt } from '../../format';
@@ -33,8 +33,14 @@ export function startWeekOptions(today: LocalDate): ButtonGroupOption<LocalDate>
   ];
 }
 
+export interface NewSeasonData {
+  readonly crate: Crate;
+  /** The Season to start over, rather than starting another. */
+  readonly resets?: Season;
+}
+
 /**
- * Starts a Season: a name, which Monday it starts and how many weeks it
+ * Starts a Season, or starts one over (its results go): a name, which Monday it starts and how many weeks it
  * runs. Scoring uses the Crate's rules as voted now, frozen for the Season.
  */
 @Component({
@@ -53,8 +59,14 @@ export function startWeekOptions(today: LocalDate): ButtonGroupOption<LocalDate>
     MatSlider,
     MatSliderThumb,
   ],
-  template: `<h2 mat-dialog-title>New Season</h2>
+  template: `<h2 mat-dialog-title>{{ resets ? 'Reset Season' : 'New Season' }}</h2>
     <mat-dialog-content class="fields">
+      @if (resets) {
+        <p class="pch-body-medium muted warning">
+          Every result and standing so far goes, and it starts over with the Peaches and bots here
+          now. Workouts stay. This can’t be undone.
+        </p>
+      }
       <mat-form-field appearance="outline">
         <mat-label>Name</mat-label>
         <input matInput autocomplete="off" [value]="name()" (input)="onName($event)" />
@@ -94,10 +106,11 @@ export function startWeekOptions(today: LocalDate): ButtonGroupOption<LocalDate>
       <button
         matButton="filled"
         type="button"
+        [class.destructive]="!!resets"
         [disabled]="busy() || !startWeek()"
         (click)="start()"
       >
-        Start
+        {{ resets ? 'Reset' : 'Start' }}
       </button>
     </mat-dialog-actions>`,
   styles: `
@@ -122,6 +135,13 @@ export function startWeekOptions(today: LocalDate): ButtonGroupOption<LocalDate>
       margin: 8px 0 0;
       color: var(--mat-sys-on-surface-variant);
     }
+    .warning {
+      margin: 0 0 16px;
+    }
+    .destructive {
+      --mat-button-filled-container-color: var(--mat-sys-error);
+      --mat-button-filled-label-text-color: var(--mat-sys-on-error);
+    }
     .dates {
       margin: 0;
     }
@@ -137,14 +157,20 @@ export function startWeekOptions(today: LocalDate): ButtonGroupOption<LocalDate>
 export class NewSeasonDialog {
   private readonly state = inject(AppState);
   private readonly ref = inject(MatDialogRef<NewSeasonDialog>);
-  protected readonly crate = inject<Crate>(MAT_DIALOG_DATA);
+  private readonly data = inject<NewSeasonData>(MAT_DIALOG_DATA);
+  protected readonly crate = this.data.crate;
+  protected readonly resets = this.data.resets;
 
   protected readonly startOptions = startWeekOptions(this.state.today());
   protected readonly maxWeeks = MAX_SEASON_WEEKS;
 
-  readonly name = signal('New Season');
-  readonly startWeek = signal<LocalDate | null>(this.startOptions[1].value);
-  readonly weeks = signal(6);
+  readonly name = signal(this.resets?.name ?? 'New Season');
+  readonly startWeek = signal<LocalDate | null>(
+    // One not started yet keeps its start; one under way starts over now.
+    this.startOptions[this.resets && this.resets.startWeek < this.startOptions[1].value ? 0 : 1]
+      .value,
+  );
+  readonly weeks = signal(this.resets?.weeks ?? 6);
   readonly busy = signal(false);
 
   private readonly rules = this.state.query(
@@ -192,15 +218,20 @@ export class NewSeasonDialog {
   async start(): Promise<void> {
     const startWeek = this.startWeek();
     if (this.busy() || !startWeek) return;
+    const peachId = this.state.peachId();
+    const resets = this.resets;
+    if (resets && !peachId) return;
     this.busy.set(true);
+    const args = {
+      name: this.name(),
+      startWeek,
+      weeks: this.weeks(),
+      now: this.state.now(),
+    };
     const season = await this.state.run((app) =>
-      app.seasonService.createSeason({
-        crate: this.crate,
-        name: this.name(),
-        startWeek,
-        weeks: this.weeks(),
-        now: this.state.now(),
-      }),
+      resets
+        ? app.seasonService.resetSeason({ ...args, seasonId: resets.id, peachId: peachId! })
+        : app.seasonService.createSeason({ ...args, crate: this.crate }),
     );
     // Open this week's round straight away when starting mid-week.
     if (season) await this.state.syncSeasons();

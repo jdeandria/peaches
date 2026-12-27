@@ -299,6 +299,55 @@ describe('CrateDetailPage', () => {
     expect((await render(warriors.id)).querySelector('button.edit-season')).toBeNull();
   });
 
+  it('the owner resets a Season, then deletes it', async () => {
+    const lifters = await myCrate(backend, 'Lunch Break Lifters');
+    const el = await render(lifters.id);
+    const [old] = await backend.container.seasons.forCrate(lifters.id);
+    /** Opens Edit Season and presses one of its owner's buttons. */
+    const choose = async (label: string) => {
+      el.querySelector<HTMLButtonElement>('button.edit-season')!.click();
+      await settle();
+      const closed = firstValueFrom(TestBed.inject(MatDialog).openDialogs[0].afterClosed());
+      Array.from(document.querySelectorAll<HTMLButtonElement>('pch-edit-season-dialog button'))
+        .find((b) => b.textContent?.trim() === label)!
+        .click();
+      await closed;
+      await settle();
+      return TestBed.inject(MatDialog).openDialogs[0];
+    };
+
+    const ref = await choose('Reset Season');
+    const reset = ref.componentInstance as NewSeasonDialog;
+    // As it was, until changed.
+    expect([reset.name(), reset.startWeek(), reset.weeks()]).toEqual([
+      old.name,
+      old.startWeek,
+      old.weeks,
+    ]);
+    reset.weeks.set(3);
+    const closed = firstValueFrom(ref.afterClosed());
+    await reset.start();
+    await closed;
+    await settle();
+    await fixture.whenStable();
+    const [fresh, ...rest] = await backend.container.seasons.forCrate(lifters.id);
+    expect(rest).toEqual([]);
+    expect(fresh.id).not.toBe(old.id);
+    expect(el.querySelectorAll('.weeks pch-list-row')).toHaveLength(3);
+
+    const confirm = await choose('Delete Season');
+    expect(document.querySelector('pch-confirm-dialog')?.textContent).toContain(
+      'Delete Strength Block 1?',
+    );
+    confirm.close(true);
+    await firstValueFrom(confirm.afterClosed());
+    await settle();
+    await fixture.whenStable();
+    expect(await backend.container.seasons.forCrate(lifters.id)).toEqual([]);
+    expect(el.textContent).toContain('No Season yet');
+    expect(el.querySelector('button[matFab]')).not.toBeNull();
+  });
+
   it('the owner deletes a Crate, once they confirm; members can’t', async () => {
     const warriors = await myCrate(backend, 'Weekend Warriors');
     expect((await render(warriors.id, 'peaches')).querySelector('button.delete-crate')).toBeNull();
@@ -412,7 +461,7 @@ describe('NewSeasonDialog', () => {
       providers: [
         ...backend.providers,
         { provide: MatDialogRef, useValue: { close } },
-        { provide: MAT_DIALOG_DATA, useValue: crate },
+        { provide: MAT_DIALOG_DATA, useValue: { crate } },
       ],
     });
     const f = TestBed.createComponent(NewSeasonDialog);

@@ -563,6 +563,44 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     expect(await logs.getById('l1')).toBeNull();
   });
 
+  it('only the owner deletes a Season, whole: they cancel it first, for good', async () => {
+    const season = (db: Firestore, ...path: string[]) =>
+      doc(db, COLLECTIONS.seasons, 's1', ...path);
+    const under = [
+      (db: Firestore) => season(db, COLLECTIONS.rounds, 'r1'),
+      (db: Firestore) => season(db, COLLECTIONS.matchups, 'm1'),
+      (db: Firestore) => season(db, COLLECTIONS.commitments, 'r1_b'),
+      (db: Firestore) => season(db),
+    ];
+    await seed(async (db) => {
+      await setDoc(season(db), {
+        id: 's1',
+        crateId: 'c1',
+        name: 'S',
+        startWeek: '2026-10-12',
+        weeks: 1,
+        participantIds: ['a', 'b'],
+        rules: rulesToJson(DEFAULT_RULES),
+        status: 'active',
+        createdAt: now.toISOString(),
+      });
+      for (const ref of under.slice(0, 3)) await setDoc(ref(db), { peachId: 'b', status: 'open' });
+      await updateDoc(doc(db, COLLECTIONS.crates, 'c1', COLLECTIONS.memberships, 'b'), {
+        role: 'admin',
+      });
+    });
+    const status = (uid: string, to: string) => updateDoc(season(client(uid)), { status: to });
+    // Under way, not even the owner takes a piece out of it.
+    for (const ref of under) await expect(deleteDoc(ref(client('a')))).rejects.toThrow();
+    await expect(status('b', 'cancelled')).rejects.toThrow();
+    await status('a', 'cancelled');
+    await expect(status('a', 'active')).rejects.toThrow();
+    for (const ref of under) await expect(deleteDoc(ref(client('b')))).rejects.toThrow();
+    await new FirestoreSeasonRepository(client('a')).delete('s1');
+    await loadRules(OPEN_RULES);
+    for (const ref of under) expect((await getDoc(ref(client(null)))).exists()).toBe(false);
+  });
+
   it('managers change a Season’s name, start and length, but not weeks under way', async () => {
     const repo = (uid: string) => new FirestoreSeasonRepository(client(uid));
     const season = seasonFromJson({

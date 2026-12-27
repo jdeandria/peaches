@@ -162,7 +162,9 @@ length (weeks that have opened can't be taken off), and nobody changes a
 Season's participants or rules. A Crate's owner can delete it: they mark it
 `deleting`, which can't be undone, and only then do the rules let them
 delete what's under it and its Seasons, then the Crate itself. If that's
-cut short, deleting it again finishes the job.
+cut short, deleting it again finishes the job. Deleting (or resetting) one
+Season works the same way: its Crate's owner sets it to `cancelled`, for
+good, and only then can delete it.
 `src/app/data/firestore/firestore-rules.spec.ts` tests these rules on the
 emulator.
 
