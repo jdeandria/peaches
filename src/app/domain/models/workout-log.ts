@@ -224,12 +224,15 @@ export function entryFor(log: WorkoutLog, exerciseId: string): ExerciseLogEntry 
   return log.entries.find((e) => e.exerciseId === exerciseId);
 }
 
-/** Returns a copy with `entry` replacing any existing entry for the same exercise. */
-export function upsertEntry(log: WorkoutLog, entry: ExerciseLogEntry): WorkoutLog {
+/**
+ * Returns a copy with `entry` replacing any existing entry for the same
+ * exercise; a new one goes last, or at `at` (putting one back where it was).
+ */
+export function upsertEntry(log: WorkoutLog, entry: ExerciseLogEntry, at?: number): WorkoutLog {
   const i = log.entries.findIndex((e) => e.exerciseId === entry.exerciseId);
   const entries = [...log.entries];
-  if (i < 0) entries.push(entry);
-  else entries[i] = entry;
+  if (i >= 0) entries[i] = entry;
+  else entries.splice(at === undefined || at < 0 ? entries.length : at, 0, entry);
   return { ...log, entries };
 }
 

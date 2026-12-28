@@ -332,6 +332,10 @@ describe('model JSON round trips', () => {
     expect(log.entries.map((e) => e.exerciseId)).toEqual(['a', 'b']);
     expect(entryFor(log, 'a')).toBe(a2);
     expect(removeEntry(log, 'a').entries).toEqual([b]);
+    // One put back goes where it was; a place makes no difference to one that's there.
+    expect(upsertEntry(removeEntry(log, 'a'), a2, 0).entries).toEqual([a2, b]);
+    expect(upsertEntry(log, b, 0).entries).toEqual([a2, b]);
+    expect(upsertEntry(removeEntry(log, 'b'), b, -1).entries).toEqual([a2, b]);
   });
 
   it('Ballot', () => {

@@ -193,6 +193,32 @@ test('edit a finished workout’s time', async ({ page }) => {
   await expect(page.getByText('1:15:00')).toBeVisible();
 });
 
+test('put a done workout right on the Plan: a set, and how long it took', async ({ page }) => {
+  await openApp(page);
+  // Monday's workout is done: it opens to what was done.
+  const done = page.locator('pch-workout-card[data-state=done]');
+  await done.getByRole('button', { name: /^Goblet Squat & more Done · 9 sets in 1:00:00/ }).click();
+  await expect(page.getByText('3 sets · 33 reps · 15 kg')).toBeVisible();
+
+  // Tap an exercise for its sets; the first was one rep more.
+  await done.getByRole('button', { name: /^Edit sets: Goblet Squat/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Goblet Squat' })).toBeVisible();
+  await sheet.getByRole('slider', { name: 'Reps' }).press('ArrowUp');
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText('3 sets · 34 reps · 15 kg')).toBeVisible();
+
+  // When it was and how long it took are in its menu.
+  await done.getByRole('button', { name: 'More for Goblet Squat & more' }).click();
+  await page.getByRole('menuitem', { name: 'Edit details' }).click();
+  const details = page.getByRole('dialog');
+  await details.getByLabel('Session time').fill('45');
+  await details.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Workout updated.')).toBeVisible();
+  await expect(page.getByText('Done · 9 sets in 45:00')).toBeVisible();
+});
+
 test('You shows the seeded Peach, saves a location and switches units', async ({ page }) => {
   await openApp(page);
   await nav(page, 'You').click();

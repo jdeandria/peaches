@@ -108,11 +108,14 @@ export class LoggingService {
     });
   }
 
-  /** Adds or replaces the entry for one exercise, before or after submitting. */
-  async recordEntry(logId: string, entry: ExerciseLogEntry): Promise<WorkoutLog> {
+  /**
+   * Adds or replaces the entry for one exercise, before or after submitting.
+   * A new one goes last, or at `at`: putting one back where it was.
+   */
+  async recordEntry(logId: string, entry: ExerciseLogEntry, at?: number): Promise<WorkoutLog> {
     const problem = implausibility(entry);
     if (problem) throw new DomainError(problem);
-    return this.update(logId, (log) => upsertEntry(log, entry));
+    return this.update(logId, (log) => upsertEntry(log, entry, at));
   }
 
   /**

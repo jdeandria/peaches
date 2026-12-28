@@ -10,6 +10,8 @@ import { PlannedWorkout } from '../../../domain/models/week-plan';
 import {
   entryFor,
   ExerciseLogEntry,
+  isSubmitted,
+  loggableFromEntry,
   plannedFor,
   WorkoutLog,
 } from '../../../domain/models/workout-log';
@@ -22,6 +24,8 @@ import {
   recentEntries,
   WorkoutStarter,
 } from '../log/exercise-picker-sheet';
+import { openLogDetails } from '../log/log-details-dialog';
+import { openSetLogger } from '../log/set-logger-sheet';
 import { SaveRoutineData, SaveRoutineDialog, SaveRoutineResult } from '../log/save-routine-dialog';
 import {
   crateStarters,
@@ -48,6 +52,10 @@ type Picked =
  *
  * Exercises go on with last time's sets (or a sensible start) rather than
  * asking for numbers: they're dialled in set by set when it's done.
+ *
+ * A workout that's done can still be put right: what was done of each
+ * exercise (on the same dials), which exercises, and when it was and how
+ * long it took.
  *
  * Provided by the Plan page, so its queries live as long as the page.
  */
@@ -181,15 +189,23 @@ export class PlanActions {
     return saved?.id ?? null;
   }
 
-  /** Adds an exercise to a workout: to its plan, or to the session if it's under way. */
+  /**
+   * Adds an exercise to a workout: to its plan, to the session if it's
+   * under way, or, once it's done, to what was done (asking for its sets).
+   */
   async addExercise(monday: LocalDate, w: PlannedWorkout, log: WorkoutLog | null): Promise<void> {
-    const have = log ? log.plan : w.exercises;
+    const done = log !== null && isSubmitted(log);
+    const have = !log ? w.exercises : done ? log.entries : log.plan;
     const picked = await this.pick({
       kit: this.kitOf(w.locationId),
       have,
       excludingLogId: log?.id ?? null,
     });
     if (picked?.kind !== 'exercise') return;
+    if (done) {
+      await this.logSets(log, picked.exercise);
+      return;
+    }
     const entry = this.entryFor(picked.exercise, log?.id ?? null);
     if (log) {
       await this.state.run((app) => app.loggingService.planExercise(log.id, entry));
@@ -215,7 +231,39 @@ export class PlanActions {
     });
   }
 
-  /** Takes an exercise out, with Undo; the last one takes the workout off the plan. */
+  /** Corrects what was done of an exercise in a finished workout, a set at a time. */
+  async correctExercise(log: WorkoutLog, entry: ExerciseLogEntry): Promise<void> {
+    const cues = this.state.catalog.byId(entry.exerciseId)?.cues ?? null;
+    await this.logSets(log, loggableFromEntry(entry, cues));
+  }
+
+  /** Opens the set sheet on what a finished workout has of `exercise`, and saves it. */
+  private async logSets(log: WorkoutLog, exercise: LoggableExercise): Promise<void> {
+    const entry = await openSetLogger(this.sheet, {
+      exercise,
+      existing: entryFor(log, exercise.id),
+      previous: lastEntry(this.myLogs() ?? [], exercise.id, log.id),
+      units: this.state.units(),
+      mode: 'log',
+    });
+    if (!entry || entry.sets.length === 0) return;
+    await this.state.run((app) => app.loggingService.recordEntry(log.id, entry));
+  }
+
+  /** Corrects when a finished workout was, how long it took, and its notes. */
+  async editDetails(log: WorkoutLog): Promise<void> {
+    const details = await openLogDetails(this.dialog, log);
+    if (!details) return;
+    await this.state.run(
+      (app) => app.loggingService.editDetails(log.id, details, this.state.now()),
+      'Workout updated.',
+    );
+  }
+
+  /**
+   * Takes an exercise out, with Undo; the last one takes the workout off
+   * the plan (a finished workout keeps its last).
+   */
   async removeExercise(
     monday: LocalDate,
     w: PlannedWorkout,
@@ -226,6 +274,7 @@ export class PlanActions {
       const logged = entryFor(log, entry.exerciseId);
       const planned = plannedFor(log, entry.exerciseId);
       const at = log.plan.findIndex((e) => e.exerciseId === entry.exerciseId);
+      const loggedAt = log.entries.findIndex((e) => e.exerciseId === entry.exerciseId);
       const removed = await this.state.run((app) =>
         app.loggingService.removeEntry(log.id, entry.exerciseId),
       );
@@ -233,7 +282,7 @@ export class PlanActions {
       this.state.toast(`Removed ${entry.exerciseName}.`, () => {
         void this.state.run(async (app) => {
           if (planned) await app.loggingService.planExercise(log.id, planned, at);
-          if (logged) await app.loggingService.recordEntry(log.id, logged);
+          if (logged) await app.loggingService.recordEntry(log.id, logged, loggedAt);
         });
       });
       return;

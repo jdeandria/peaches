@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
@@ -97,7 +98,10 @@ describe('PlanPage', () => {
     await settle(400);
     await stable(f);
   }
-  afterEach(() => TestBed.inject(MatDialog).closeAll());
+  afterEach(() => {
+    TestBed.inject(MatBottomSheet).dismiss();
+    TestBed.inject(MatDialog).closeAll();
+  });
 
   it('this week: how it’s going, the matchup against what was committed, and each day', async () => {
     const f = await render();
@@ -356,6 +360,112 @@ describe('PlanPage', () => {
     (toast.mock.calls.at(-1)![1] as () => void)();
     await stable(f);
     expect(days(el)[3].workouts).toHaveLength(1);
+  });
+
+  it('a done workout can still be put right: its sets, its exercises, and when it was', async () => {
+    const f = await render();
+    const el: HTMLElement = f.nativeElement;
+    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
+    const plan = await backend.container.plans.get(DEMO_PEACH_ID, thisMonday);
+    const logId = plan!.workouts.find((w) => w.day === thisMonday)!.logId!;
+    const saved = async () => (await backend.container.logs.getById(logId))!;
+    const before = await saved();
+    const names = before.entries.map((e) => e.exerciseName);
+    expect(names).toEqual(['Goblet Squat', 'Dumbbell Bench Press', 'Forearm Plank']);
+    /** Monday's, done (Saturday's has the same name). */
+    const done = () => el.querySelector<HTMLElement>('pch-workout-card[data-state=done]')!;
+    const sheet = () => overlay().querySelector<HTMLElement>('pch-set-logger-sheet');
+
+    done().querySelector<HTMLButtonElement>('.toggle')!.click();
+    await stable(f);
+    expect(exercises(done())).toEqual(names);
+    // Done is done: nothing to start, and what was done keeps its order.
+    expect(done().querySelector('button.play, button.start')).toBeNull();
+    expect(done().querySelectorAll('.check')).toHaveLength(3);
+    expect(text(done().querySelector('.toggle'))).toContain('Done · 9 sets in 1:00:00');
+
+    // Tap an exercise for what was done of it, a set at a time, on the dials.
+    button(done(), 'Edit sets: Goblet Squat')!.click();
+    await stable(f);
+    expect(text(sheet()!.querySelector('h2'))).toBe('Goblet Squat');
+    expect(sheet()!.querySelectorAll('.chip')).toHaveLength(3);
+    // There was a fourth set, like the third.
+    sheet()!.querySelectorAll<HTMLButtonElement>('.chip')[2].click();
+    await stable(f);
+    button(sheet()!, 'Add set')!.click();
+    await stable(f);
+    button(sheet()!, 'Save')!.click();
+    await settle(400);
+    await stable(f);
+    expect((await saved()).entries[0].sets).toHaveLength(4);
+    expect(text(done().querySelector('.toggle'))).toContain('Done · 10 sets');
+    // Still done, and still shared.
+    expect((await saved()).status).toBe('submitted');
+
+    // Swipe left (or its button) takes out one that wasn't done; Undo puts it back where it was.
+    button(done(), 'Remove Dumbbell Bench Press')!.click();
+    await stable(f);
+    expect((await saved()).entries.map((e) => e.exerciseName)).toEqual([
+      'Goblet Squat',
+      'Forearm Plank',
+    ]);
+    toast.mock.calls.find(([m]) => m === 'Removed Dumbbell Bench Press.')![1]!();
+    await stable(f);
+    expect((await saved()).entries.map((e) => e.exerciseName)).toEqual(names);
+    expect((await saved()).entries[1]).toEqual(before.entries[1]);
+
+    // One that was missed: pick it, then say what was done.
+    button(done(), 'Add exercise')!.click();
+    await stable(f);
+    await pickExercise(f, 'push up', 'Push Up');
+    expect(text(sheet()!.querySelector('h2'))).toBe('Push Up');
+    button(sheet()!, 'Save')!.click();
+    await settle(400);
+    await stable(f);
+    expect((await saved()).entries.map((e) => e.exerciseName)).toEqual([...names, 'Push Up']);
+    expect(exercises(done())).toEqual([...names, 'Push Up']);
+    // The plan itself is as it was planned.
+    const planned = (await backend.container.plans.get(DEMO_PEACH_ID, thisMonday))!.workouts;
+    expect(planned.find((w) => w.day === thisMonday)!.exercises).toHaveLength(3);
+
+    // What was done has no other order to drag it into.
+    done()
+      .querySelector('pch-swipe-row')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+      );
+    await stable(f);
+    expect((await saved()).entries[0].exerciseName).toBe('Goblet Squat');
+
+    // The menu: when it was and how long it took.
+    button(done(), 'More for Goblet Squat & more')!.click();
+    await stable(f);
+    const items = Array.from(overlay().querySelectorAll('[mat-menu-item]')).map(text);
+    expect(items).toEqual(['Edit details', 'Save as routine', 'Take off the plan']);
+    Array.from(overlay().querySelectorAll<HTMLButtonElement>('[mat-menu-item]'))
+      .find((b) => text(b) === 'Edit details')!
+      .click();
+    await stable(f);
+    const minutes = overlay().querySelector<HTMLInputElement>('input[inputmode=numeric]')!;
+    minutes.value = '50';
+    minutes.dispatchEvent(new Event('input'));
+    await stable(f);
+    button(overlay().querySelector<HTMLElement>('mat-dialog-container')!, 'Save')!.click();
+    await stable(f);
+    expect((await saved()).durationSeconds).toBe(3000);
+    expect(toast).toHaveBeenCalledWith('Workout updated.');
+    expect(text(done().querySelector('.toggle'))).toContain('Done · 13 sets in 50:00');
+  });
+
+  it('a workout still to do has no Edit details', async () => {
+    const f = await render();
+    const el: HTMLElement = f.nativeElement;
+    card(el, 'Run').querySelector<HTMLButtonElement>('.toggle')!.click();
+    await stable(f);
+    button(card(el, 'Run'), 'More for Run')!.click();
+    await stable(f);
+    const items = Array.from(overlay().querySelectorAll('[mat-menu-item]')).map(text);
+    expect(items).not.toContain('Edit details');
   });
 
   it('next week: plans race the opponent’s until the week locks', async () => {

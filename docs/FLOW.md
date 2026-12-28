@@ -89,7 +89,16 @@ planner.
   with **Add exercise**. Changes save as they're made.
 - **The menu** (⋮) has the rest: **Move to** another day and **Where**
   (once you have equipment locations; it filters the picker), while it's
-  not started; **Save as routine**; **Take off the plan** (with Undo).
+  not started; **Edit details**, once it's done; **Save as routine**;
+  **Take off the plan** (with Undo).
+- **A done workout** opens to what was done, and can still be put right
+  in the same places: tap an exercise for its sets (on the dials, a set at
+  a time, since what was done can differ from set to set), swipe one left
+  to remove it (with Undo; a workout keeps its last exercise), **Add
+  exercise** for one that was missed (pick it, then its sets), and **Edit
+  details** in the menu for the day and time it started, how long it took,
+  and notes. Your Crates see the change at once, and a week still open
+  re-scores.
 
 Play opens the runner (`/log?mode=log`, with `&exercise=` from an
 exercise's play), on that exercise if it was an exercise's. Under the
@@ -171,7 +180,9 @@ cannot install (Firefox on desktop).
 - **Pick a workout back up**: Plan → play on its row (or on the exercise
   to carry on with).
 - **Do something you didn't plan**: Plan → + on today → pick → play.
-- **Fix an old workout**: You → History → tap it → edit.
+- **Fix a workout you've done**: this week's, Plan → tap it → tap the
+  exercise (⋮ → Edit details for when and how long). Any week's, You →
+  History → tap it → edit.
 - **Check the score**: Crates → This week → tap the matchup card.
 - **Vote on the rules**: Crates → Season → Rules.
 - **Switch Crates**: Crates → tap the Crate's name.

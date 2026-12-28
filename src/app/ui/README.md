@@ -262,7 +262,10 @@ A planned workout on the Plan: a row led by a play button this week (else
 its state), then name and what it's worth, that opens to its exercises,
 each with a play button too; Add exercise, swipe to
 remove, drag to reorder and a ⋮ menu. Tapping an exercise opens
-its `pch-stepper`s. Inputs `view: WorkoutView`, `monday: LocalDate`,
+its `pch-stepper`s. Once done it lists what was done, still correctable:
+tapping an exercise opens the set sheet on what was logged, Add exercise
+and swipe to remove change the log, and the menu has Edit details (no
+reordering). Inputs `view: WorkoutView`, `monday: LocalDate`,
 `open: boolean`; output `openChange`. Its actions go
 through `PlanActions`, which the Plan page provides.
 

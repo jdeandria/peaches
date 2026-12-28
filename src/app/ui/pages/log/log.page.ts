@@ -14,7 +14,6 @@ import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatDialog } from '@angular/material/dialog';
 import { MatTooltip } from '@angular/material/tooltip';
-import { firstValueFrom } from 'rxjs';
 
 import { localDateOfLocal } from '../../../domain/core/local-date';
 import { LoggableExercise } from '../../../domain/exercises/loggable';
@@ -45,7 +44,7 @@ import { SwipeRow } from '../../layout/swipe-row';
 import { DisputeCard } from '../workout/dispute-card';
 import { StatTile, StatTiles } from '../../layout/stat-tiles';
 import { crateExercisesFor, openExercisePicker, recentEntries } from './exercise-picker-sheet';
-import { LogDetailsData, LogDetailsDialog, LogDetailsResult } from './log-details-dialog';
+import { openLogDetails } from './log-details-dialog';
 import { SessionRunner } from './session-runner';
 import { openSetLogger } from './set-logger-sheet';
 
@@ -318,6 +317,7 @@ export class LogPage {
     const logged = entryFor(log, entry.exerciseId);
     const planned = plannedFor(log, entry.exerciseId);
     const at = log.plan.findIndex((e) => e.exerciseId === entry.exerciseId);
+    const loggedAt = log.entries.findIndex((e) => e.exerciseId === entry.exerciseId);
     const removed = await this.state.run((app) =>
       app.loggingService.removeEntry(log.id, entry.exerciseId),
     );
@@ -325,7 +325,7 @@ export class LogPage {
     this.state.toast(`Removed ${entry.exerciseName}.`, () => {
       void this.state.run(async (app) => {
         if (planned) await app.loggingService.planExercise(log.id, planned, at);
-        if (logged) await app.loggingService.recordEntry(log.id, logged);
+        if (logged) await app.loggingService.recordEntry(log.id, logged, loggedAt);
       });
     });
   }
@@ -403,11 +403,7 @@ export class LogPage {
   protected async editDetails(): Promise<void> {
     const log = this.log();
     if (!log) return;
-    const ref = this.dialog.open<LogDetailsDialog, LogDetailsData, LogDetailsResult>(
-      LogDetailsDialog,
-      { data: { log }, width: '420px', maxWidth: 'calc(100vw - 32px)' },
-    );
-    const details = await firstValueFrom(ref.afterClosed());
+    const details = await openLogDetails(this.dialog, log);
     if (!details) return;
     await this.state.run(
       (app) => app.loggingService.editDetails(log.id, details, this.state.now()),

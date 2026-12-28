@@ -72,7 +72,13 @@ interface Edit {
  * from the picker (no numbers asked: last time's sets, dialled in when
  * done), swiped left to remove and held and dragged to reorder. The menu
  * holds the rest: move to another day, where, save as a routine, take off
- * the plan. A done workout lists what was done.
+ * the plan.
+ *
+ * A done workout lists what was done, and can still be put right in the
+ * same places: tap an exercise for its sets (on dials, a set at a time,
+ * since what was done can differ set to set), swipe one left to remove it,
+ * add one that was missed, and Edit details in the menu for when it was
+ * and how long it took.
  */
 @Component({
   selector: 'pch-workout-card',
@@ -141,15 +147,15 @@ interface Edit {
           class="exercises"
           cdkDropList
           cdkDropListLockAxis="y"
-          [cdkDropListDisabled]="!editable()"
+          [cdkDropListDisabled]="done()"
           [attr.aria-label]="'Exercises in ' + w.name + ', in order'"
           (cdkDropListDropped)="drop($event)"
         >
           @for (e of v.exercises; track e.entry.exerciseId; let i = $index) {
             <pch-swipe-row
-              [removable]="editable()"
+              removable
               cdkDrag
-              [cdkDragDisabled]="!editable()"
+              [cdkDragDisabled]="done()"
               [cdkDragStartDelay]="hold"
               (remove)="remove(e)"
               (keydown.alt.arrowup)="move(i, i - 1, $event)"
@@ -158,7 +164,19 @@ interface Edit {
               @let editing = editingId() === e.entry.exerciseId;
               <div class="exercise" [class.complete]="e.complete" [class.editing]="editing">
                 <div class="row">
-                  @if (editable() && !e.complete) {
+                  @if (done()) {
+                    <!-- Tap what was done to put it right. -->
+                    <button
+                      type="button"
+                      class="text edit"
+                      aria-haspopup="dialog"
+                      [attr.aria-label]="'Edit sets: ' + e.entry.exerciseName + ', ' + e.summary"
+                      (click)="correct(e)"
+                    >
+                      <span class="pch-body-large one-line">{{ e.entry.exerciseName }}</span>
+                      <span class="pch-body-small muted one-line">{{ e.summary }}</span>
+                    </button>
+                  } @else if (!e.complete) {
                     <!-- Tap an exercise to set its numbers. -->
                     <button
                       type="button"
@@ -200,19 +218,17 @@ interface Edit {
                       <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
                     </button>
                   }
-                  @if (editable()) {
-                    <span class="pch-swipe-actions">
-                      <button
-                        matIconButton
-                        type="button"
-                        [attr.aria-label]="'Remove ' + e.entry.exerciseName"
-                        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                        (click)="remove(e)"
-                      >
-                        <span class="material-symbols-rounded" aria-hidden="true">delete</span>
-                      </button>
-                    </span>
-                  }
+                  <span class="pch-swipe-actions">
+                    <button
+                      matIconButton
+                      type="button"
+                      [attr.aria-label]="'Remove ' + e.entry.exerciseName"
+                      [attr.aria-keyshortcuts]="done() ? null : 'Alt+ArrowUp Alt+ArrowDown'"
+                      (click)="remove(e)"
+                    >
+                      <span class="material-symbols-rounded" aria-hidden="true">delete</span>
+                    </button>
+                  </span>
                 </div>
                 @if (editing && edit(); as d) {
                   <div
@@ -246,12 +262,10 @@ interface Edit {
           }
         </div>
         <div class="foot">
-          @if (editable()) {
-            <button matButton type="button" class="add" (click)="add()">
-              <span class="material-symbols-rounded" aria-hidden="true">add</span>
-              Add exercise
-            </button>
-          }
+          <button matButton type="button" class="add" (click)="add()">
+            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+            Add exercise
+          </button>
           <button
             matIconButton
             type="button"
@@ -271,6 +285,9 @@ interface Edit {
         @if (actions.locations().length > 0) {
           <button mat-menu-item type="button" [matMenuTriggerFor]="where">Where</button>
         }
+      }
+      @if (done()) {
+        <button mat-menu-item type="button" (click)="editDetails()">Edit details</button>
       }
       @if (v.exercises.length > 0) {
         <button mat-menu-item type="button" (click)="saveRoutine()">Save as routine</button>
@@ -467,8 +484,8 @@ export class WorkoutCard {
   protected readonly hold = HOLD_TO_DRAG;
   protected readonly bodyId = `pch-workout-${nextId++}`;
   protected readonly icon = computed(() => ICONS[this.view().state]);
-  /** Exercises can change until it's done. */
-  protected readonly editable = computed(() => this.view().state !== 'done');
+  /** Done: its exercises are what was done, in the order they were. */
+  protected readonly done = computed(() => this.view().state === 'done');
   protected readonly dayOptions = computed(() =>
     daysOf(this.monday()).map((date) => ({ date, label: Fmt.day(date) })),
   );
@@ -556,6 +573,18 @@ export class WorkoutCard {
     void this.actions.removeExercise(this.monday(), v.workout, v.log, e.entry);
   }
 
+  /** Opens what was done of an exercise, to put it right. */
+  protected correct(e: ExerciseView): void {
+    const { log } = this.view();
+    if (log) void this.actions.correctExercise(log, e.entry);
+  }
+
+  /** When a done workout was, how long it took, and its notes. */
+  protected editDetails(): void {
+    const { log } = this.view();
+    if (log) void this.actions.editDetails(log);
+  }
+
   /** Starts the workout, or carries on where it left off. */
   protected playWorkout(): void {
     void this.actions.play(this.monday(), this.view().workout);
@@ -573,7 +602,7 @@ export class WorkoutCard {
   protected move(from: number, to: number, event?: Event): void {
     event?.preventDefault();
     const v = this.view();
-    if (!this.editable() || from === to || to < 0 || to >= v.exercises.length) return;
+    if (this.done() || from === to || to < 0 || to >= v.exercises.length) return;
     if (event) keepFocus(this.injector);
     const ids = v.exercises.map((e) => e.entry.exerciseId);
     void this.actions.moveExercise(this.monday(), v.workout, v.log, ids, from, to);

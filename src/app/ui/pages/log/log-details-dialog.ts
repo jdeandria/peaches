@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { MatButton } from '@angular/material/button';
 import {
   MAT_DIALOG_DATA,
+  MatDialog,
   MatDialogActions,
   MatDialogClose,
   MatDialogContent,
@@ -10,6 +11,7 @@ import {
 } from '@angular/material/dialog';
 import { MatFormField, MatHint, MatLabel, MatSuffix } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
+import { firstValueFrom } from 'rxjs';
 
 import { MAX_SESSION_SECONDS } from '../../../application/logging-service';
 import { WorkoutLog } from '../../../domain/models/workout-log';
@@ -22,6 +24,19 @@ export interface LogDetailsResult {
   readonly startedAt: Date;
   readonly durationSeconds: number;
   readonly notes: string;
+}
+
+/** Asks for a finished workout's details; resolves with them, or undefined if cancelled. */
+export function openLogDetails(
+  dialog: MatDialog,
+  log: WorkoutLog,
+): Promise<LogDetailsResult | undefined> {
+  const ref = dialog.open<LogDetailsDialog, LogDetailsData, LogDetailsResult>(LogDetailsDialog, {
+    data: { log },
+    width: '420px',
+    maxWidth: 'calc(100vw - 32px)',
+  });
+  return firstValueFrom(ref.afterClosed());
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

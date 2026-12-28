@@ -420,7 +420,8 @@ describe('LogPage', () => {
     toast.mock.calls[0][1]!();
     await stable(f);
     saved = (await backend.container.logs.getById(log.id))!;
-    expect(saved.entries.find((e) => e.exerciseId === first.exerciseId)).toEqual(first);
+    // Back where it was.
+    expect(saved.entries).toEqual(log.entries);
   });
 
   it('deletes a finished workout, with Undo', async () => {
