@@ -25,8 +25,8 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'Plan',
-        loadComponent: () => import('./ui/pages/plan/plan.page').then((m) => m.PlanPage),
+        title: 'Workout',
+        loadComponent: () => import('./ui/pages/session/session.page').then((m) => m.SessionPage),
       },
       {
         path: 'crates',
@@ -55,11 +55,6 @@ export const routes: Routes = [
         loadComponent: () => import('./ui/pages/matchup/matchup.page').then((m) => m.MatchupPage),
       },
       {
-        path: 'log',
-        title: 'Log a workout',
-        loadComponent: () => import('./ui/pages/log/log.page').then((m) => m.LogPage),
-      },
-      {
         path: 'log/:logId',
         title: 'Workout',
         loadComponent: () => import('./ui/pages/log/log.page').then((m) => m.LogPage),
@@ -74,7 +69,9 @@ export const routes: Routes = [
       { path: 'compete', redirectTo: 'crates' },
       { path: 'profile', redirectTo: 'you' },
       { path: 'matchups/:matchupId/lineup', redirectTo: 'matchups/:matchupId' },
-      // Workouts are planned on the Plan itself now.
+      // The workout under way is the first tab; there's no plan any more.
+      { path: 'log', redirectTo: '' },
+      { path: 'plan', redirectTo: '' },
       { path: 'plan/:week/:workoutId', redirectTo: '' },
     ],
   },

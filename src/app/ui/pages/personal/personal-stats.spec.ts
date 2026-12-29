@@ -1,5 +1,4 @@
 import { localDate } from '../../../domain/core/local-date';
-import { WeekPlan } from '../../../domain/models/week-plan';
 import {
   exerciseLogEntry,
   ExerciseLogEntry,
@@ -7,7 +6,7 @@ import {
   WorkoutLog,
   workoutLog,
 } from '../../../domain/models/workout-log';
-import { personalRecords, planKept, workoutsPerWeek } from './personal-stats';
+import { personalRecords, workoutsPerWeek } from './personal-stats';
 
 describe('personal stats', () => {
   // Local noon, so the week a log falls in doesn't depend on the test machine's zone.
@@ -34,44 +33,6 @@ describe('personal stats', () => {
       sets: [setLog({ meters: km * 1000, seconds: km * 330 })],
     });
   const thisWeek = localDate(2026, 10, 12);
-
-  it('counts planned workouts done from finished logs, in the weeks before this one', () => {
-    const plan = (monday: number, logIds: (string | null)[]): WeekPlan => ({
-      peachId: 'p',
-      weekStart: localDate(2026, 10, monday),
-      workouts: logIds.map((logId, i) => ({
-        id: `${monday}-${i}`,
-        day: localDate(2026, 10, monday + i),
-        name: 'W',
-        locationId: null,
-        exercises: [run(5)],
-        logId,
-      })),
-      updatedAt: at(10, 1),
-    });
-    const logs = [
-      log('done', at(10, 5), [run(5)]),
-      log('draft', at(10, 6), [run(5)], false),
-      log('later', at(9, 28), [run(5)]),
-    ];
-    const kept = planKept(
-      [
-        plan(12, ['done']), // this week: not counted yet
-        plan(5, ['done', 'draft', null]),
-        { ...plan(5, []), weekStart: localDate(2026, 9, 21) }, // nothing planned
-        { ...plan(5, ['later']), weekStart: localDate(2026, 9, 28) },
-        { ...plan(5, ['x']), weekStart: localDate(2026, 8, 31) }, // too long ago
-      ],
-      logs,
-      thisWeek,
-      4,
-    );
-    expect(kept.weeks.map((w) => [w.monday, w.kept, w.planned])).toEqual([
-      ['2026-09-28', 1, 1],
-      ['2026-10-05', 1, 3],
-    ]);
-    expect([kept.kept, kept.planned]).toEqual([2, 4]);
-  });
 
   it('counts finished workouts per week, newest first', () => {
     const weeks = workoutsPerWeek(

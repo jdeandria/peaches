@@ -20,12 +20,9 @@ import { FormatError } from '../../domain/core/json';
 import { localDate } from '../../domain/core/local-date';
 import { Crate, CrateMembership, crateSettings } from '../../domain/models/crate';
 import { Dispute } from '../../domain/models/dispute';
-import { Commitment } from '../../domain/models/commitment';
 import { peach } from '../../domain/models/peach';
-import { Routine } from '../../domain/models/routine';
-import { categoryWeights, DEFAULT_PLAN_RULES, DEFAULT_RULES } from '../../domain/models/scoring';
+import { categoryWeights, DEFAULT_RULES } from '../../domain/models/scoring';
 import { matchup, Round, Season } from '../../domain/models/season';
-import { WeekPlan } from '../../domain/models/week-plan';
 import { exerciseLogEntry, setLog, workoutLog } from '../../domain/models/workout-log';
 import {
   COLLECTIONS,
@@ -33,9 +30,7 @@ import {
   FirestoreCrateRepository,
   FirestoreDisputeRepository,
   FirestorePeachRepository,
-  FirestoreRoutineRepository,
   FirestoreSeasonRepository,
-  FirestoreWeekPlanRepository,
   FirestoreWorkoutLogRepository,
 } from './firestore-repositories';
 
@@ -143,7 +138,7 @@ function season(id: string, crateId: string, createdAt = now): Season {
     startWeek: localDate(2026, 10, 5),
     weeks: 2,
     participantIds: ['a', 'b'],
-    rules: { weights: categoryWeights({ runWalk: 60, reps: 40 }), plan: DEFAULT_PLAN_RULES },
+    rules: { weights: categoryWeights({ runWalk: 60, reps: 40 }) },
     status: 'scheduled',
     createdAt,
   };
@@ -499,12 +494,19 @@ describe.skipIf(!EMULATOR_HOST)('Firestore repositories (emulator)', () => {
       expect(await repo.getShared('c9', 'l1')).toBeNull();
     });
 
-    it('keeps a draft’s plan, but never puts it in the Crates’ copies', async () => {
-      const plan = [full.entries[0]];
-      await repo.save({ ...full, status: 'inProgress', completedAt: null, plan });
-      expect((await repo.getById('l1'))?.plan).toEqual(plan);
-      await repo.saveSubmitted({ ...full, plan });
-      expect((await repo.getShared('c1', 'l1'))?.plan).toEqual([]);
+    it('keeps when each set was done, in a draft and in the Crates’ copies', async () => {
+      const [first, ...rest] = full.entries;
+      const timed = {
+        ...full,
+        entries: [
+          { ...first, sets: first.sets.map((s, i) => ({ ...s, at: later(i * 3) })) },
+          ...rest,
+        ],
+      };
+      await repo.save({ ...timed, status: 'inProgress', completedAt: null });
+      expect((await repo.getById('l1'))?.entries).toEqual(timed.entries);
+      await repo.saveSubmitted(timed);
+      expect((await repo.getShared('c1', 'l1'))?.entries).toEqual(timed.entries);
     });
 
     it('saveSubmitted shares each exercise, one per exercise per Peach, and edits overwrite', async () => {
@@ -564,38 +566,6 @@ describe.skipIf(!EMULATOR_HOST)('Firestore repositories (emulator)', () => {
     });
   });
 
-  describe('FirestoreRoutineRepository', () => {
-    const routine = (id: string, peachId: string, name: string): Routine => ({
-      id,
-      peachId,
-      name,
-      exercises: [
-        exerciseLogEntry({
-          exerciseId: 'bb-back-squat',
-          exerciseName: 'Back Squat',
-          sets: [setLog({ reps: 5, loadKg: 100 }), setLog({ reps: 5, loadKg: 100 })],
-        }),
-      ],
-      updatedAt: now,
-    });
-
-    it('round-trips, lists a Peach’s routines by name, follows changes and deletes', async () => {
-      const repo = new FirestoreRoutineRepository(db);
-      await repo.save(routine('r1', 'a', 'Push'));
-      await repo.save(routine('r2', 'a', 'legs'));
-      await repo.save(routine('r3', 'b', 'Arms'));
-      expect(await repo.getById('r1')).toEqual(routine('r1', 'a', 'Push'));
-      expect(await repo.getById('missing')).toBeNull();
-      expect((await repo.forPeach('a')).map((r) => r.name)).toEqual(['legs', 'Push']);
-
-      const watched = record(repo.watchForPeach('a'));
-      expect(ids(await watched.next())).toEqual(['r2', 'r1']);
-      await repo.delete('r2');
-      expect(ids(await watched.next((rs) => rs.length === 1))).toEqual(['r1']);
-      watched.stop();
-    });
-  });
-
   describe('FirestoreBallotRepository', () => {
     it('keeps one ballot per member per Crate', async () => {
       const repo = new FirestoreBallotRepository(db);
@@ -646,70 +616,6 @@ describe.skipIf(!EMULATOR_HOST)('Firestore repositories (emulator)', () => {
         c: 'strike',
         d: 'strike',
       });
-    });
-  });
-
-  describe('FirestoreSeasonRepository commitments', () => {
-    it('keeps one commitment per Peach per week', async () => {
-      const repo = new FirestoreSeasonRepository(db);
-      const commitment: Commitment = {
-        seasonId: 's1',
-        roundId: 'r1',
-        peachId: 'a',
-        points: 180,
-        locksAt: later(60),
-        updatedAt: now,
-      };
-      await repo.saveCommitment(commitment);
-      const raised = { ...commitment, points: 240.5 };
-      await repo.saveCommitment(raised);
-      expect(await repo.getCommitment('s1', 'r1', 'a')).toEqual(raised);
-      expect(await repo.getCommitment('s1', 'r1', 'b')).toBeNull();
-    });
-  });
-
-  describe('FirestoreWeekPlanRepository', () => {
-    const plan = (peachId: string, weekStart: string, name = 'Run'): WeekPlan => ({
-      peachId,
-      weekStart: weekStart as WeekPlan['weekStart'],
-      workouts: [
-        {
-          id: 'w1',
-          day: weekStart as WeekPlan['weekStart'],
-          name,
-          locationId: null,
-          exercises: [
-            exerciseLogEntry({
-              exerciseId: 'bw-run',
-              distanceKind: 'runWalk',
-              sets: [setLog({ meters: 5000, seconds: 1500 })],
-            }),
-          ],
-          logId: null,
-        },
-      ],
-      updatedAt: now,
-    });
-
-    it('keeps one plan per Peach per week, newest week first, and follows changes', async () => {
-      const repo = new FirestoreWeekPlanRepository(db);
-      await repo.save(plan('a', '2026-10-05'));
-      await repo.save(plan('a', '2026-10-12'));
-      await repo.save(plan('b', '2026-10-12'));
-      expect(await repo.get('a', localDate(2026, 10, 5))).toEqual(plan('a', '2026-10-05'));
-      expect(await repo.get('a', localDate(2026, 10, 19))).toBeNull();
-      expect((await repo.forPeach('a')).map((p) => p.weekStart)).toEqual([
-        '2026-10-12',
-        '2026-10-05',
-      ]);
-
-      const watched = record(repo.watch('a', localDate(2026, 10, 12)));
-      expect((await watched.next())?.workouts[0].name).toBe('Run');
-      await repo.save(plan('a', '2026-10-12', 'Long run'));
-      expect((await watched.next((p) => p?.workouts[0].name === 'Long run'))?.weekStart).toBe(
-        '2026-10-12',
-      );
-      watched.stop();
     });
   });
 });

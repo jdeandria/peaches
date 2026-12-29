@@ -196,7 +196,7 @@ describe('Sign-in journey', () => {
     await stable();
     expect(auth.attempts).toBe(2);
     expect(router.url).toBe('/');
-    expect(el.querySelector('h1')?.textContent).toBe('Plan');
+    expect(el.querySelector('h1')?.textContent).toBe('Workout');
     expect(el.querySelector('pch-splash')).toBeNull();
     const peach = await backend.container.peaches.getById('u1');
     expect(peach?.displayName).toBe('Uma');

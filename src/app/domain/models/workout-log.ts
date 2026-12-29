@@ -21,6 +21,12 @@ export interface SetLog {
   readonly loadKg: number | null;
   readonly seconds: number | null;
   readonly meters: number | null;
+  /**
+   * When it was logged, for a set logged as it happened: the session's
+   * timeline shows it, and the rest since. Absent on sets added afterwards
+   * (and on everything logged before sets were timed).
+   */
+  readonly at?: Date;
 }
 
 /** Builds a set, checking it records reps, seconds or metres. */
@@ -51,6 +57,12 @@ export interface ExerciseLogEntry {
   readonly sets: readonly SetLog[];
   readonly rpe: number | null;
   readonly notes: string | null;
+  /**
+   * When the exercise was added to the day: its time on the timeline,
+   * which the Peach can correct. Absent on entries logged before exercises
+   * were timed; those go by their first timed set.
+   */
+  readonly at?: Date;
 }
 
 export type NewExerciseLogEntry = Pick<ExerciseLogEntry, 'exerciseId' | 'sets'> &
@@ -135,15 +147,15 @@ export type WorkoutLogStatus = (typeof WORKOUT_LOG_STATUSES)[number];
  * in every Crate, each with that Crate's own rules. The Peach can still edit
  * a submitted log, and the shared copies follow.
  *
- * The session times itself: the clock starts when the Peach starts the
- * workout (or logs its first set), runs while the log screen is open
- * (`timerStartedAt` is set) and pauses when it is not, banking the time in
- * `durationSeconds`.
+ * A Peach logs a day at a time, and a day's log is shared from its first
+ * set: there is nothing to start or finish. `durationSeconds` is the time
+ * spent working out, which adds up as sets are logged (`bankActiveTime`)
+ * and can be corrected.
  *
- * While it is a draft, a log can carry a `plan`: the exercises the Peach
- * means to do and their target sets, which they then tick off one set at a
- * time. Only sets actually done go in `entries`, so only they score; the
- * plan is private and is dropped on submit.
+ * Logs made before that (and by bots, and in tests) went through a draft
+ * first: `inProgress`, private, with a clock that ran while the log was
+ * open (`timerStartedAt`), then submitted. A draft may hold an exercise
+ * with no sets yet; those are dropped on submit.
  */
 export interface WorkoutLog {
   readonly id: string;
@@ -160,11 +172,6 @@ export interface WorkoutLog {
   readonly notes: string | null;
   /** Crates the log is shared with. */
   readonly sharedWith: readonly string[];
-  /**
-   * What the Peach means to do, in order: per exercise, the target sets.
-   * The n-th set logged for an exercise is its n-th planned set.
-   */
-  readonly plan: readonly ExerciseLogEntry[];
 }
 
 export type NewWorkoutLog = Pick<WorkoutLog, 'id' | 'peachId' | 'startedAt'> & Partial<WorkoutLog>;
@@ -178,7 +185,6 @@ export function workoutLog(init: NewWorkoutLog): WorkoutLog {
     timerStartedAt: null,
     notes: null,
     sharedWith: [],
-    plan: [],
     ...init,
   };
 }
@@ -242,129 +248,166 @@ export function totalSets(log: WorkoutLog): number {
   return log.entries.reduce((n, e) => n + e.sets.length, 0);
 }
 
-// ── The plan ──────────────────────────────────────────────────────────────
-
-export function plannedFor(log: WorkoutLog, exerciseId: string): ExerciseLogEntry | undefined {
-  return log.plan.find((e) => e.exerciseId === exerciseId);
-}
-
-/** Sets done so far of an exercise. */
-export function doneCount(log: WorkoutLog, exerciseId: string): number {
-  return entryFor(log, exerciseId)?.sets.length ?? 0;
-}
-
-/** The next set to do: the first planned exercise with sets left, and which set. */
-export interface NextSet {
-  readonly exercise: ExerciseLogEntry;
-  /** Index into `exercise.sets`. */
-  readonly index: number;
-}
-
-export function nextPlannedSet(log: WorkoutLog): NextSet | null {
-  for (const exercise of log.plan) {
-    const index = doneCount(log, exercise.exerciseId);
-    if (index < exercise.sets.length) return { exercise, index };
-  }
-  return null;
-}
-
-/** Planned sets done, and planned in all. */
-export function planProgress(log: WorkoutLog): { done: number; total: number } {
-  let done = 0;
-  let total = 0;
-  for (const e of log.plan) {
-    total += e.sets.length;
-    done += Math.min(e.sets.length, doneCount(log, e.exerciseId));
-  }
-  return { done, total };
-}
+// ── Sets, one at a time ───────────────────────────────────────────────────
 
 /**
- * Adds an exercise to the plan (at the end, or at `at` to put one back
- * where it was), or replaces its target sets where it is.
+ * Adds an exercise (at the end, or at `at`: putting one back where it
+ * was). An exercise already in the log stays as it is.
  */
-export function upsertPlanned(log: WorkoutLog, planned: ExerciseLogEntry, at?: number): WorkoutLog {
-  const i = log.plan.findIndex((e) => e.exerciseId === planned.exerciseId);
-  const plan = [...log.plan];
-  if (i >= 0) plan[i] = planned;
-  else if (at === undefined) plan.push(planned);
-  else plan.splice(Math.max(0, Math.min(at, plan.length)), 0, planned);
-  return { ...log, plan };
+export function addEntry(log: WorkoutLog, entry: ExerciseLogEntry, at?: number): WorkoutLog {
+  if (entryFor(log, entry.exerciseId)) return log;
+  const entries = [...log.entries];
+  entries.splice(Math.max(0, Math.min(at ?? entries.length, entries.length)), 0, entry);
+  return { ...log, entries };
 }
 
-export function removePlanned(log: WorkoutLog, exerciseId: string): WorkoutLog {
-  return { ...log, plan: log.plan.filter((e) => e.exerciseId !== exerciseId) };
-}
-
-/**
- * Puts the plan in the order of `exerciseIds`, which decides what's next;
- * planned exercises it leaves out keep their order after those it names.
- */
-export function reorderPlan(log: WorkoutLog, exerciseIds: readonly string[]): WorkoutLog {
-  const left = new Map(log.plan.map((e) => [e.exerciseId, e]));
-  const ordered = exerciseIds.flatMap((id) => {
-    const e = left.get(id);
-    left.delete(id);
-    return e ? [e] : [];
-  });
-  return { ...log, plan: [...ordered, ...left.values()] };
-}
-
-/**
- * Puts every logged exercise in the plan (as done), so a draft logged
- * before plans existed, or partly logged, reads as one list.
- */
-export function planCoveringEntries(log: WorkoutLog): WorkoutLog {
-  const missing = log.entries.filter((e) => !plannedFor(log, e.exerciseId));
-  return missing.length === 0 ? log : { ...log, plan: [...log.plan, ...missing] };
-}
-
-/** Drops the next planned set of an exercise (and the exercise, if nothing is left of it). */
-export function skipPlannedSet(log: WorkoutLog, exerciseId: string): WorkoutLog {
-  const planned = plannedFor(log, exerciseId);
-  if (!planned) return log;
-  const index = doneCount(log, exerciseId);
-  if (index >= planned.sets.length) return log;
-  const sets = planned.sets.filter((_, i) => i !== index);
-  if (sets.length === 0) return removePlanned(log, exerciseId);
-  return upsertPlanned(log, { ...planned, sets });
-}
-
-/**
- * Records a set done of a planned exercise. A different weight than planned
- * becomes the working weight: the sets still to come that were planned at
- * the old weight move to the new one, so going up is dialled once.
- */
-export function logPlannedSet(log: WorkoutLog, exerciseId: string, set: SetLog): WorkoutLog {
-  const planned = plannedFor(log, exerciseId);
-  const entry = entryFor(log, exerciseId);
-  const base = entry ?? (planned ? { ...planned, sets: [], rpe: null, notes: null } : undefined);
-  if (!base) return log;
-  const logged = upsertEntry(log, { ...base, sets: [...base.sets, set] });
-  const index = base.sets.length;
-  const target = planned?.sets[index];
-  if (!planned || !target || !planned.takesLoad || target.loadKg === set.loadKg) return logged;
-  const sets = planned.sets.map((s, i) =>
-    i > index && s.loadKg === target.loadKg ? { ...s, loadKg: set.loadKg } : s,
-  );
-  return upsertPlanned(logged, { ...planned, sets });
-}
-
-/** Takes back the last set done of an exercise. */
-export function unlogLastSet(log: WorkoutLog, exerciseId: string): WorkoutLog {
+/** Changes one exercise's sets; a log without that exercise is returned as it is. */
+function withSets(
+  log: WorkoutLog,
+  exerciseId: string,
+  change: (sets: readonly SetLog[]) => readonly SetLog[],
+): WorkoutLog {
   const entry = entryFor(log, exerciseId);
   if (!entry) return log;
-  if (entry.sets.length <= 1) return removeEntry(log, exerciseId);
-  return upsertEntry(log, { ...entry, sets: entry.sets.slice(0, -1) });
+  const sets = change(entry.sets);
+  return sets === entry.sets ? log : upsertEntry(log, { ...entry, sets });
+}
+
+/** Adds a set to an exercise: after its last, or at `at` (putting one back where it was). */
+export function addSet(log: WorkoutLog, exerciseId: string, set: SetLog, at?: number): WorkoutLog {
+  return withSets(log, exerciseId, (sets) => {
+    const next = [...sets];
+    next.splice(Math.max(0, Math.min(at ?? next.length, next.length)), 0, set);
+    return next;
+  });
+}
+
+/** Replaces the set at `index` of an exercise, keeping when it was logged. */
+export function replaceSet(
+  log: WorkoutLog,
+  exerciseId: string,
+  index: number,
+  set: SetLog,
+): WorkoutLog {
+  return withSets(log, exerciseId, (sets) => {
+    const old = sets[index];
+    if (!old) return sets;
+    return sets.map((s, i) => (i === index ? timed(set, set.at ?? old.at) : s));
+  });
+}
+
+/** Takes the set at `index` out of an exercise; the exercise stays, even with none left. */
+export function removeSet(log: WorkoutLog, exerciseId: string, index: number): WorkoutLog {
+  return withSets(log, exerciseId, (sets) =>
+    index >= 0 && index < sets.length ? sets.filter((_, i) => i !== index) : sets,
+  );
+}
+
+/** `set` logged at `at`, or with no time when `at` is undefined. */
+export function timed(set: SetLog, at: Date | undefined): SetLog {
+  const { reps, loadKg, seconds, meters } = set;
+  return at ? { reps, loadKg, seconds, meters, at } : { reps, loadKg, seconds, meters };
+}
+
+/** The longest gap that counts as resting, or as time spent on a set. */
+export const LONGEST_GAP_SECONDS = 3600;
+
+/** When an exercise was started: when it was added, else its first timed set. */
+export function entryStart(entry: ExerciseLogEntry): Date | null {
+  if (entry.at) return entry.at;
+  return entry.sets.reduce<Date | null>(
+    (min, s) => (s.at && (!min || s.at < min) ? s.at : min),
+    null,
+  );
+}
+
+/**
+ * When an exercise of a log was started, as the timeline says it. A log's
+ * first exercise that doesn't say (one logged before exercises were timed)
+ * started when the log did.
+ */
+export function entryStartIn(log: WorkoutLog, exerciseId: string): Date | null {
+  const index = log.entries.findIndex((e) => e.exerciseId === exerciseId);
+  if (index < 0) return null;
+  return entryStart(log.entries[index]) ?? (index === 0 ? log.startedAt : null);
+}
+
+/** The latest thing timed in the log: an exercise added, or a set logged. */
+export function lastActivityAt(log: WorkoutLog): Date | null {
+  let latest = lastSetAt(log);
+  for (const e of log.entries) if (e.at && (!latest || e.at > latest)) latest = e.at;
+  return latest;
+}
+
+/**
+ * Counts the time since the last thing logged, up to `now`, as time spent
+ * working out. Nobody starts or stops a clock: the time adds up as sets
+ * are logged. A gap over an hour is a break, and counts for nothing.
+ */
+export function bankActiveTime(log: WorkoutLog, now: Date): WorkoutLog {
+  const last = lastActivityAt(log);
+  if (!last) return log;
+  const gap = Math.floor((now.getTime() - last.getTime()) / 1000);
+  if (gap <= 0 || gap > LONGEST_GAP_SECONDS) return log;
+  return { ...log, durationSeconds: log.durationSeconds + gap };
+}
+
+/**
+ * Moves an exercise to `at` on the timeline. Exercises stay in the order
+ * of their times (one with no time stays behind the one before it), and
+ * the log starts when its first exercise does.
+ */
+export function retimeEntry(log: WorkoutLog, exerciseId: string, at: Date): WorkoutLog {
+  if (!entryFor(log, exerciseId)) return log;
+  const moved = log.entries.map((e) => (e.exerciseId === exerciseId ? { ...e, at } : e));
+  let carried = Number.NEGATIVE_INFINITY;
+  const entries = moved
+    .map((entry, index) => {
+      carried = entryStart(entry)?.getTime() ?? carried;
+      return { entry, index, time: carried };
+    })
+    .sort((a, b) => a.time - b.time || a.index - b.index)
+    .map((x) => x.entry);
+  // With an exercise that doesn't say when it started, the log can only start earlier.
+  const starts = entries.map(entryStart);
+  const first = Math.min(...starts.map((start) => start?.getTime() ?? log.startedAt.getTime()));
+  return { ...log, entries, startedAt: new Date(first) };
+}
+
+/** When the latest set was logged, of those that say; null if none does. */
+export function lastSetAt(log: WorkoutLog): Date | null {
+  let latest: Date | null = null;
+  for (const e of log.entries) {
+    for (const s of e.sets) if (s.at && (!latest || s.at > latest)) latest = s.at;
+  }
+  return latest;
+}
+
+/** `log` without the exercises that have no sets: what was actually done. */
+export function withoutEmptyEntries(log: WorkoutLog): WorkoutLog {
+  return log.entries.every((e) => e.sets.length > 0)
+    ? log
+    : { ...log, entries: log.entries.filter((e) => e.sets.length > 0) };
+}
+
+/**
+ * A set's numbers alone, as stored: what scores, and what a dispute is
+ * about. When it was logged isn't part of that.
+ */
+export function setNumbersToJson(s: SetLog): JsonMap {
+  return { reps: s.reps, loadKg: s.loadKg, seconds: s.seconds, meters: s.meters };
 }
 
 function setFromJson(json: JsonMap): SetLog {
-  return {
-    reps: intOrNullFromJson(json['reps']),
-    loadKg: numberOrNullFromJson(json['loadKg']),
-    seconds: intOrNullFromJson(json['seconds']),
-    meters: intOrNullFromJson(json['meters']),
-  };
+  return timed(
+    {
+      reps: intOrNullFromJson(json['reps']),
+      loadKg: numberOrNullFromJson(json['loadKg']),
+      seconds: intOrNullFromJson(json['seconds']),
+      meters: intOrNullFromJson(json['meters']),
+    },
+    dateTimeOrNullFromJson(json['at']) ?? undefined,
+  );
 }
 
 /** Unknown or missing kinds decode as null: the distance then simply doesn't score. */
@@ -385,7 +428,13 @@ export function entryFromJson(json: JsonMap): ExerciseLogEntry {
     sets: mapListFromJson(json['sets']).map(setFromJson),
     rpe: intOrNullFromJson(json['rpe']),
     notes: stringOrNull(json['notes']),
+    ...at(dateTimeOrNullFromJson(json['at'])),
   };
+}
+
+/** The `at` of an entry, as a property only when there is one. */
+function at(when: Date | null): { at?: Date } {
+  return when ? { at: when } : {};
 }
 
 export function entryToJson(e: ExerciseLogEntry): JsonMap {
@@ -395,14 +444,12 @@ export function entryToJson(e: ExerciseLogEntry): JsonMap {
     track: e.track,
     takesLoad: e.takesLoad,
     distanceKind: e.distanceKind,
-    sets: e.sets.map((s) => ({
-      reps: s.reps,
-      loadKg: s.loadKg,
-      seconds: s.seconds,
-      meters: s.meters,
-    })),
+    sets: e.sets.map((s) =>
+      s.at ? { ...setNumbersToJson(s), at: dateTimeToJson(s.at) } : setNumbersToJson(s),
+    ),
     rpe: e.rpe,
     notes: e.notes,
+    ...(e.at ? { at: dateTimeToJson(e.at) } : {}),
   };
 }
 
@@ -418,7 +465,6 @@ export function workoutLogFromJson(json: JsonMap): WorkoutLog {
     timerStartedAt: dateTimeOrNullFromJson(json['timerStartedAt']),
     notes: stringOrNull(json['notes']),
     sharedWith: stringListFromJson(json['sharedWith']),
-    plan: mapListFromJson(json['plan']).map(entryFromJson),
   };
 }
 
@@ -434,6 +480,5 @@ export function workoutLogToJson(log: WorkoutLog): JsonMap {
     timerStartedAt: log.timerStartedAt ? dateTimeToJson(log.timerStartedAt) : null,
     notes: log.notes,
     sharedWith: [...log.sharedWith],
-    plan: log.plan.map(entryToJson),
   };
 }

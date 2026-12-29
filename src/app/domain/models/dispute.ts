@@ -6,7 +6,7 @@ import {
   requireString,
 } from '../core/json';
 import { stableHash } from '../core/stable-hash';
-import { entryFor, entryToJson, WorkoutLog } from './workout-log';
+import { entryFor, setNumbersToJson, WorkoutLog } from './workout-log';
 
 /** What a dispute targets: one exercise's entry (by exercise id), or the session time. */
 export const SESSION_TIME = 'sessionTime';
@@ -52,7 +52,7 @@ export function metricSnapshot(log: WorkoutLog, target: string): string | null {
   else {
     const entry = entryFor(log, target);
     if (!entry) return null;
-    value = entryToJson(entry)['sets'];
+    value = entry.sets.map(setNumbersToJson);
   }
   return `${target}~${stableHash(JSON.stringify(value)).toString(36)}`;
 }

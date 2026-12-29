@@ -11,7 +11,7 @@ import { Splash } from '../../layout/splash';
  * Sign in with Google (port of `SignInScreen`): the splash, with the button
  * under it, so starting up and signing in are one screen. A first sign-in
  * creates the account. Once signed in, the root component moves on to the
- * Plan by itself.
+ * Workout tab by itself.
  *
  * In a browser tab it also offers to install the app, in the corner: best
  * done before signing in, since an installed copy keeps its own session on

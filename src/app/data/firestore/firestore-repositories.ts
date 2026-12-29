@@ -10,7 +10,6 @@ import {
   collection,
   collectionGroup,
   CollectionReference,
-  deleteDoc,
   doc,
   DocumentReference,
   DocumentSnapshot,
@@ -34,7 +33,6 @@ import { Observable, from, map, switchMap } from 'rxjs';
 
 import { Repositories } from '../../application/app-container';
 import { dateTimeToJson, JsonMap } from '../../domain/core/json';
-import { LocalDate } from '../../domain/core/local-date';
 import { Ballot, ballotFromJson, ballotToJson } from '../../domain/models/ballot';
 import {
   Crate,
@@ -52,20 +50,8 @@ import {
   sharedExercisesOf,
   sharedExerciseToJson,
 } from '../../domain/models/crate-exercise';
-import {
-  Commitment,
-  commitmentFromJson,
-  commitmentKey,
-  commitmentToJson,
-} from '../../domain/models/commitment';
 import { Dispute, disputeFromJson, disputeToJson, DisputeVote } from '../../domain/models/dispute';
 import { Peach, peachFromJson, peachToJson } from '../../domain/models/peach';
-import {
-  byRoutineName,
-  Routine,
-  routineFromJson,
-  routineToJson,
-} from '../../domain/models/routine';
 import {
   Matchup,
   matchupFromJson,
@@ -79,21 +65,13 @@ import {
   seasonFromJson,
   seasonToJson,
 } from '../../domain/models/season';
-import {
-  WeekPlan,
-  weekPlanFromJson,
-  weekPlanKey,
-  weekPlanToJson,
-} from '../../domain/models/week-plan';
 import { WorkoutLog, workoutLogFromJson, workoutLogToJson } from '../../domain/models/workout-log';
 import {
   BallotRepository,
   CrateRepository,
   DisputeRepository,
   PeachRepository,
-  RoutineRepository,
   SeasonRepository,
-  WeekPlanRepository,
   WorkoutLogRepository,
 } from '../../domain/repositories';
 
@@ -114,11 +92,12 @@ export const COLLECTIONS = {
   seasons: 'seasons',
   rounds: 'rounds',
   matchups: 'matchups',
-  /** What each Peach's plan for a week is worth, under the Season. */
-  commitments: 'commitments',
+  /**
+   * Left under Seasons from when weekly plans committed points. Nothing
+   * reads or writes them now; deleting a Season clears them away.
+   */
+  legacyCommitments: 'commitments',
   workoutLogs: 'workoutLogs',
-  routines: 'routines',
-  weekPlans: 'weekPlans',
 } as const;
 
 /** Firestore `in` filters accept at most 30 values. */
@@ -364,8 +343,8 @@ export class FirestoreSeasonRepository implements SeasonRepository {
     return collection(this.seasons, seasonId, COLLECTIONS.matchups);
   }
 
-  private commitments(seasonId: string): CollectionReference {
-    return collection(this.seasons, seasonId, COLLECTIONS.commitments);
+  private legacyCommitments(seasonId: string): CollectionReference {
+    return collection(this.seasons, seasonId, COLLECTIONS.legacyCommitments);
   }
 
   private crateQuery(crateId: string): Query {
@@ -481,7 +460,7 @@ export class FirestoreSeasonRepository implements SeasonRepository {
   /** The Season goes last: the rules find its Crate, and so its owner, through it. */
   async delete(seasonId: string): Promise<void> {
     const contents = await refsIn([
-      this.commitments(seasonId),
+      this.legacyCommitments(seasonId),
       this.matchups(seasonId),
       this.rounds(seasonId),
     ]);
@@ -502,25 +481,6 @@ export class FirestoreSeasonRepository implements SeasonRepository {
 
   watchMatchupsFor(peachId: string): Observable<Matchup[]> {
     return watchQuery(this.peachMatchupsQuery(peachId), (snap) => decodeAll(snap, matchupFromJson));
-  }
-
-  async getCommitment(
-    seasonId: string,
-    roundId: string,
-    peachId: string,
-  ): Promise<Commitment | null> {
-    const snap = await getDoc(doc(this.commitments(seasonId), commitmentKey(roundId, peachId)));
-    return decodeDoc(snap, commitmentFromJson);
-  }
-
-  saveCommitment(commitment: Commitment): Promise<void> {
-    return setDoc(
-      doc(
-        this.commitments(commitment.seasonId),
-        commitmentKey(commitment.roundId, commitment.peachId),
-      ),
-      commitmentToJson(commitment),
-    );
   }
 }
 
@@ -569,9 +529,7 @@ export class FirestoreWorkoutLogRepository implements WorkoutLogRepository {
     const json = workoutLogToJson(log);
     const batch = writeBatch(this.db);
     batch.set(doc(this.col, log.id), json);
-    // A plan is the Peach's own; Crates see what was done.
-    const copy = { ...json, plan: [] };
-    for (const crateId of log.sharedWith) batch.set(doc(this.shared(crateId), log.id), copy);
+    for (const crateId of log.sharedWith) batch.set(doc(this.shared(crateId), log.id), json);
     for (const e of sharedExercisesOf(log)) {
       batch.set(
         doc(this.exercises(e.crateId), sharedExerciseKey(e.exercise.id, e.peachId)),
@@ -686,84 +644,6 @@ export class FirestoreDisputeRepository implements DisputeRepository {
   }
 }
 
-/** Routines are top-level, keyed by id, found by `peachId`; sorted on the client. */
-export class FirestoreRoutineRepository implements RoutineRepository {
-  constructor(private readonly db: Firestore) {}
-
-  private get col(): CollectionReference {
-    return collection(this.db, COLLECTIONS.routines);
-  }
-
-  private peachQuery(peachId: string): Query {
-    return query(this.col, where('peachId', '==', peachId));
-  }
-
-  async getById(id: string): Promise<Routine | null> {
-    return decodeDoc(await getDoc(doc(this.col, id)), routineFromJson);
-  }
-
-  async forPeach(peachId: string): Promise<Routine[]> {
-    return decodeAll(await getDocs(this.peachQuery(peachId)), routineFromJson).sort(byRoutineName);
-  }
-
-  save(routine: Routine): Promise<void> {
-    return setDoc(doc(this.col, routine.id), routineToJson(routine));
-  }
-
-  delete(id: string): Promise<void> {
-    return deleteDoc(doc(this.col, id));
-  }
-
-  watchForPeach(peachId: string): Observable<Routine[]> {
-    return watchQuery(this.peachQuery(peachId), (snap) =>
-      decodeAll(snap, routineFromJson).sort(byRoutineName),
-    );
-  }
-}
-
-/** Plans are top-level, keyed "<peachId>_<weekStart>", found by `peachId`; sorted on the client. */
-export class FirestoreWeekPlanRepository implements WeekPlanRepository {
-  constructor(private readonly db: Firestore) {}
-
-  private get col(): CollectionReference {
-    return collection(this.db, COLLECTIONS.weekPlans);
-  }
-
-  private peachQuery(peachId: string): Query {
-    return query(this.col, where('peachId', '==', peachId));
-  }
-
-  private static newestFirst(plans: WeekPlan[]): WeekPlan[] {
-    return plans.sort((a, b) => compareStrings(b.weekStart, a.weekStart));
-  }
-
-  async get(peachId: string, weekStart: LocalDate): Promise<WeekPlan | null> {
-    return decodeDoc(
-      await getDoc(doc(this.col, weekPlanKey(peachId, weekStart))),
-      weekPlanFromJson,
-    );
-  }
-
-  async forPeach(peachId: string): Promise<WeekPlan[]> {
-    const snap = await getDocs(this.peachQuery(peachId));
-    return FirestoreWeekPlanRepository.newestFirst(decodeAll(snap, weekPlanFromJson));
-  }
-
-  save(plan: WeekPlan): Promise<void> {
-    return setDoc(doc(this.col, weekPlanKey(plan.peachId, plan.weekStart)), weekPlanToJson(plan));
-  }
-
-  watch(peachId: string, weekStart: LocalDate): Observable<WeekPlan | null> {
-    return watchDoc(doc(this.col, weekPlanKey(peachId, weekStart)), weekPlanFromJson);
-  }
-
-  watchForPeach(peachId: string): Observable<WeekPlan[]> {
-    return watchQuery(this.peachQuery(peachId), (snap) =>
-      FirestoreWeekPlanRepository.newestFirst(decodeAll(snap, weekPlanFromJson)),
-    );
-  }
-}
-
 /** One of each repository, all on the same database. */
 export function firestoreRepositories(db: Firestore): Repositories {
   return {
@@ -773,7 +653,5 @@ export function firestoreRepositories(db: Firestore): Repositories {
     logs: new FirestoreWorkoutLogRepository(db),
     ballots: new FirestoreBallotRepository(db),
     disputes: new FirestoreDisputeRepository(db),
-    routines: new FirestoreRoutineRepository(db),
-    plans: new FirestoreWeekPlanRepository(db),
   };
 }

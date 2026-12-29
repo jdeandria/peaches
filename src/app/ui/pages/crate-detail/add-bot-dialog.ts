@@ -98,8 +98,8 @@ export interface AddBotData {
         />
         <p class="pch-body-medium muted">{{ styleNote() }}</p>
         <p class="pch-body-medium hint">
-          A bot plans its week and works through it like a crate-mate: its plan is what it commits
-          to, and its workouts show in Activity as it does them.
+          A bot trains through the week like a crate-mate: its workouts show in Activity as it does
+          them.
           {{
             data.seasonOpen
               ? 'It plays from the next Season.'

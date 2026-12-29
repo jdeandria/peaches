@@ -54,7 +54,7 @@ and layout primitives. Everything is standalone, OnPush and signal-based. Import
 App frame with `<router-outlet>` inside `<main>`. Navigation per M3 window
 size class (pure CSS): bottom bar < 600px (68px), rail 600–839px (🍑, labels
 under icons), extended rail ≥ 840px (200px, labels beside icons). Destinations
-`NAV_DESTINATIONS`: Plan `/` (also active on `/plan/*` and `/log*`), Crates
+`NAV_DESTINATIONS`: Workout `/` (also active on `/log/*`), Crates
 `/crates` (also `/crates/*` and `/matchups/*`), You `/you`.
 docs/FLOW.md has what each tab holds and why. Active link
 has `aria-current="page"` and a filled icon. Includes a "Skip to content"
@@ -201,6 +201,20 @@ content = headline (body-large). Slots: `[rowLeading]` (avatar/icon),
 </pch-list-card>
 ```
 
+### `pch-day-strip` — `DayStrip`
+
+A strip of days to pick one from, scrolled sideways and bleeding to the
+page's edges: weekday and number, a month's name where it starts, the
+picked day filled. A radio group (arrows, Home and End move along it)
+that keeps the picked day in view. Inputs `from` and `to` (the days it
+runs between; `to` is today), `selected`, `marked` (days that carry a
+dot), `markedText` (what a marked day is said to have: "workout logged"),
+`label`. Output `selectedChange`.
+
+```html
+<pch-day-strip [from]="first()" [to]="today()" [selected]="day()" [marked]="logged()" (selectedChange)="pick($event)" />
+```
+
 ### `pch-swipe-row` — `SwipeRow`
 
 Wrap a list row to make it swipe: inputs `editable` (swipe right, output
@@ -245,26 +259,42 @@ note under a section. Use it rather than an outlined card.
 <p class="pch-note">Nothing logged yet. Your workouts show up here.</p>
 ```
 
-### `pch-stepper` — `Stepper`
+### Logging a workout (`pages/log/`)
 
-A number set with − and + (an outlined minus, a tonal plus), for planning:
-dials are for doing a set. Inputs `label` (required), `value` (required),
-`step` (1), `min` (0), `max` (9999), `format` (`(v) => string`); output
-`valueChange`. `SetFormat.steppers(set)` gives a set's specs.
+The Workout tab (`pages/session/`) and a workout's page
+(`pages/log/log.page`) are the same three pieces. There is one timeline
+and sets are entered on it; nothing is docked under the page, and nothing
+is started or finished.
+
+- `pch-workout-timeline` — `WorkoutTimeline`: a log as a timeline, an
+  exercise per block with the time it started (a button: tap to correct
+  it) and its sets as swipe rows (tap to open, swipe or ✕ to remove). The
+  one open set is a `pch-set-editor` in place of its row, or after the
+  rows for a new set; other exercises end with an **Add set** button. It
+  keeps the open set in view and moves focus to it. Inputs `editor`
+  (required: the `LogEditor`, which carries the log, the units and what's
+  open), `now` (today's timeline ends with "Resting · 1:32" for an hour
+  after the last set) and `label`.
+- `pch-set-editor` — `SetEditor`: one set, open: its number, last time's
+  set, its numbers on `pch-dial`s and its button (**Log set N**, or **Save
+  set** with Remove while changing one), and a way to close it. Inputs
+  `view`, `busy`; outputs `turn`, `commit`, `closed`, `remove`.
+- `LogEditor` (`log-editor.ts`): the state behind them, made in a
+  component with `new LogEditor(logSignal, daySignal?)`. The log may be
+  null (a day with nothing on it yet: its first set makes the log). It
+  decides which set is open (`view`: the next set of an exercise picked,
+  one being changed, or, mid-workout, the next set of the exercise being
+  done), holds the numbers on the dials (`turn`), and does the work
+  through `LoggingService` (`commit`, `removeSet`, `removeExercise`,
+  `addExercise`, `retime`), each removal with an Undo toast.
+  `SetFormat.dials()` says which dials a kind of exercise takes.
 
 ```html
-<pch-stepper label="Reps" [value]="10" [min]="1" (valueChange)="reps.set($event)" />
+<pch-workout-timeline [editor]="editor" [now]="tick()" />
 ```
 
-### `pch-workout-card` — `WorkoutCard` (`pages/plan/workout-card.ts`)
-
-A planned workout on the Plan: a row led by a play button this week (else
-its state), then name and what it's worth, that opens to its exercises,
-each with a play button too; Add exercise, swipe to
-remove, drag to reorder and a ⋮ menu. Tapping an exercise opens
-its `pch-stepper`s. Inputs `view: WorkoutView`, `monday: LocalDate`,
-`open: boolean`; output `openChange`. Its actions go
-through `PlanActions`, which the Plan page provides.
+`SetFormat` (`set-format.ts`) is how one exercise's sets are entered,
+shown ("8 × 60 kg", "1:30", "5.0 km in 25 min") and stored.
 
 ### `pch-empty-state` — `EmptyState`
 
@@ -403,6 +433,8 @@ switchers look alike from screen to screen). Output
 
 ### `pch-dial` — `Dial`
 
+Used for a set's numbers on the workout timeline (`pch-set-editor`).
+
 A number picker drawn as the rim of a large wheel whose hub is off the edge
 of the screen (`side="start"` curves like `)`, `"end"` like `(`): values run
 along the rim, biggest at the apex and fading away, with a tick per step.
@@ -424,6 +456,10 @@ A `slider`; `valueChange` fires as each step is crossed.
 | `parse`        | `(text: string) => number \| null`  | `parseNumber`  |
 | `unit`         | `string` (read after the value)     | `''`           |
 | `ghost`        | `number \| null` (dot on the rim)   | `null`         |
+| `wheel`        | `boolean` (mouse wheel turns it)    | `true`         |
+
+Turn `wheel` off in a page that scrolls, so a wheel passing over the dial
+scrolls the page. A touch that starts on the dial always turns it.
 
 `--pch-dial-height` (200px; `auto` to fill a flex parent). Taller dials space
 their labels out and draw them bigger (`dialScale`), as far as the width

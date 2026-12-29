@@ -1,0 +1,76 @@
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 48px 0;
+}
+
+// A big, thumb-sized action: the day's first exercise.
+.big {
+  --mat-button-filled-container-height: 56px;
+  --mat-button-filled-container-shape: 28px;
+  --mat-button-filled-horizontal-padding: 28px;
+  font: var(--mat-sys-title-medium);
+
+  .material-symbols-rounded {
+    margin-inline-end: 8px;
+  }
+}
+
+// The strip of days, then the day shown: its name and what it holds.
+.days {
+  margin-top: 4px;
+}
+
+.day-head {
+  margin: 16px 0;
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  p {
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+// Today with nothing on it yet.
+.first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40px 16px;
+  text-align: center;
+
+  > .material-symbols-rounded {
+    color: var(--mat-sys-on-surface-variant);
+    font-size: 48px;
+  }
+
+  h3 {
+    margin: 12px 0 0;
+  }
+
+  p {
+    max-width: 40ch;
+    margin: 4px 0 20px;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.add {
+  // In line with the timeline's cards, past its rail.
+  width: calc(100% - 32px);
+  margin: 4px 0 8px 32px;
+
+  .material-symbols-rounded {
+    margin-inline-end: 8px;
+    font-size: 20px;
+  }
+
+  // With no timeline over it, it has no rail to stand clear of.
+  &.alone {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+}

@@ -4,17 +4,14 @@ A social fitness app! Every user is a **Peach**. Peaches log any workout
 they do, solo, and belong to **Crates** (groups). Each Crate runs a
 fantasy-football style **Season**: every week Peaches are paired in
 head-to-head **Matchups**, and whoever's workouts that week earn more points
-wins. Peaches **plan their week**: workouts on days, each launched into a
-set-by-set runner with a rest timer when it's time. In a Crate, what the
-plan is worth is what they commit to: hitting it earns a bonus, falling
-short costs points, and their opponent's plan shows as it grows, so there's
-a reason to plan big. Crate members vote on the rules (what miles run,
-weight moved, reps and active minutes are worth, and the plan bonus and
-penalty), see every exercise their crate-mates log, and can dispute dubious
-numbers by majority vote. No friends to hand? A Crate's owner can add
-**bots**: computer-played crate-mates that plan, train and compete like
-anyone. The app has three tabs: **Plan**, **Crates** and
-**You** (docs/FLOW.md).
+wins. Logging is one screen, the **Workout** tab: start a workout, pick an
+exercise, and log it a set at a time onto a live timeline, where any set
+can be changed or removed with a tap. Crate members vote on the rules (what
+miles run, weight moved, reps and active minutes are worth), see every
+exercise their crate-mates log, and can dispute dubious numbers by majority
+vote. No friends to hand? A Crate's owner can add **bots**: computer-played
+crate-mates that train and compete like anyone. The app has three tabs:
+**Workout**, **Crates** and **You** (docs/FLOW.md).
 
 Built as an installable **Progressive Web App** with Angular 22 and Angular
 Material (Material 3), on a pure-TypeScript domain core that is unit tested
@@ -26,9 +23,8 @@ Android, iOS and desktop, and updates itself in the background.
 | Area | State |
 | --- | --- |
 | Domain models and JSON | Done, tested |
-| Exercise catalog (440 exercises) | Done, tested |
-| Solo logging: plan mode, a set-by-set log mode with rest timer, saved routines, a session clock, editable after, category scoring, plausibility checks | Done, tested |
-| Weekly plans with commitments (bonus or penalty), equipment locations | Done, tested |
+| Exercise catalog (469 exercises) | Done, tested |
+| Solo logging: a day at a time, picked on a strip of days, a set at a time on its timeline (add, change and remove sets, correct when an exercise was), shared as it's logged, category scoring, plausibility checks | Done, tested |
 | Weekly round-robin seasons, rules voting, standings | Done, tested |
 | Exercises shared with Crates as they are logged; disputes by majority vote | Done, tested |
 | Bots: computer-played crate-mates (three levels, three styles) for Crates short of Peaches | Done, tested |
@@ -55,8 +51,8 @@ npm start                    # http://localhost:4200, seeded demo
 ```
 
 The app starts in demo mode with a seeded Crate in the third week of a
-Season, with this week's plan under way and next week's to make against
-your opponents on the Plan tab. The
+Season, a workout already logged this week and the Workout tab ready for
+the next. The
 demo runs entirely in the browser; nothing is saved between visits. Add
 `?demo=signed-out` to the URL to start on the sign-in screen.
 

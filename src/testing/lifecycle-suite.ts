@@ -7,17 +7,13 @@ import { Crate } from '../app/domain/models/crate';
 import { peach } from '../app/domain/models/peach';
 import { SESSION_TIME } from '../app/domain/models/dispute';
 import { botId, BotLevel, MAX_BOTS } from '../app/domain/models/bot';
-import {
-  categoryWeights,
-  DEFAULT_PLAN_RULES,
-  DEFAULT_RULES,
-  ScoringRules,
-} from '../app/domain/models/scoring';
+import { categoryWeights, DEFAULT_RULES, ScoringRules } from '../app/domain/models/scoring';
 import { involves, isBye, winnerId } from '../app/domain/models/season';
 import { played } from '../app/domain/models/score';
 import {
   exerciseLogEntry,
   isSubmitted,
+  loggableFromEntry,
   setLog,
   WorkoutLog,
 } from '../app/domain/models/workout-log';
@@ -76,10 +72,9 @@ export function runLifecycleSuite(
     return app.loggingService.submit(log.id, new Date(at.getTime() + 3_600_000));
   }
 
-  /** A ballot of `weights` with the default plan rules. */
+  /** A ballot of `weights`. */
   const rules = (weights: Parameters<typeof categoryWeights>[0]): ScoringRules => ({
     weights: categoryWeights(weights),
-    plan: DEFAULT_PLAN_RULES,
   });
 
   describe(`${backend} CrateService`, () => {
@@ -152,48 +147,6 @@ export function runLifecycleSuite(
     });
   });
 
-  describe(`${backend} RoutineService`, () => {
-    const squat = squats(5, 100);
-
-    it('saves a plan as a routine, renames, updates and deletes it', async () => {
-      const rated = { ...squat, rpe: 8, notes: 'heavy' };
-      const legs = await app.routineService.create('a', '  Leg   day ', [rated, run(5)], now);
-      expect(legs.name).toBe('Leg day');
-      // Only what to do is kept.
-      expect(legs.exercises[0]).toMatchObject({ rpe: null, notes: null });
-      await app.routineService.create('a', 'arms', [squat], now);
-      await app.routineService.create('b', 'Theirs', [squat], now);
-      expect((await app.routines.forPeach('a')).map((r) => r.name)).toEqual(['arms', 'Leg day']);
-      const watched = await firstValueFrom(app.routines.watchForPeach('a'));
-      expect(watched).toHaveLength(2);
-
-      const renamed = await app.routineService.update('a', legs.id, { name: 'Legs' }, utc(10, 11));
-      expect(renamed).toMatchObject({ name: 'Legs', updatedAt: utc(10, 11) });
-      const replaced = await app.routineService.update('a', legs.id, { exercises: [run(10)] }, now);
-      expect(replaced.exercises).toEqual([run(10)]);
-      // Someone else's routine is out of reach.
-      await expect(app.routineService.update('b', legs.id, { name: 'Mine' }, now)).rejects.toThrow(
-        DomainError,
-      );
-
-      const removed = await app.routineService.remove('a', legs.id);
-      expect((await app.routines.forPeach('a')).map((r) => r.name)).toEqual(['arms']);
-      await app.routineService.restore(removed);
-      expect(await app.routines.getById(legs.id)).toEqual(removed);
-    });
-
-    it('needs a name and at least one sensible exercise', async () => {
-      await expect(app.routineService.create('a', ' ', [squat], now)).rejects.toThrow(DomainError);
-      await expect(app.routineService.create('a', 'x'.repeat(41), [squat], now)).rejects.toThrow(
-        DomainError,
-      );
-      await expect(app.routineService.create('a', 'Empty', [], now)).rejects.toThrow(DomainError);
-      await expect(
-        app.routineService.create('a', 'Silly', [squats(5000, 20)], now),
-      ).rejects.toThrow(DomainError);
-    });
-  });
-
   describe(`${backend} LoggingService`, () => {
     it('logs solo and shares the submitted log, and its exercises, with every active crate', async () => {
       const one = await crateWithMembers(['a', 'b'], 'One');
@@ -235,21 +188,13 @@ export function runLifecycleSuite(
       expect(await app.loggingService.crateExercises('c')).toEqual([]);
     });
 
-    it('the clock starts with the workout and runs while the log screen is open', async () => {
-      // Nothing launched, nothing to resume: workouts start from the plan.
+    it('one workout at a time, its clock running while the Workout tab is open', async () => {
+      // Nothing under way, nothing to resume.
       expect(await app.loggingService.resumeDraft('a', utc(10, 6, 7))).toBeNull();
-      const opened = await app.loggingService.newDraft('a', utc(10, 6, 7));
-      // Planning doesn't count: the clock waits for the workout to start.
-      expect(opened.timerStartedAt).toBeNull();
-      await app.loggingService.planExercise(opened.id, run(3));
-      // Reopening a draft not started yet, days later, takes the new day.
-      const reopened = (await app.loggingService.resumeDraft('a', utc(10, 8, 18)))!;
-      expect(reopened.id).toBe(opened.id);
-      expect(reopened.startedAt).toEqual(utc(10, 8, 18));
-      expect(reopened.plan).toEqual([run(3)]);
-      expect(reopened.timerStartedAt).toBeNull();
-      const started = await app.loggingService.startSession(opened.id, utc(10, 8, 18));
-      expect(started.timerStartedAt).toEqual(utc(10, 8, 18));
+      const opened = await app.loggingService.startLog('a', utc(10, 8, 18));
+      expect(opened.timerStartedAt).toEqual(utc(10, 8, 18));
+      // Starting again carries on with the one under way.
+      expect((await app.loggingService.startLog('a', utc(10, 8, 19))).id).toBe(opened.id);
       await app.loggingService.recordEntry(opened.id, run(3));
       // Leaving the screen for an hour pauses it; coming back resumes it.
       const paused = await app.loggingService.pauseTimer(
@@ -259,6 +204,7 @@ export function runLifecycleSuite(
       expect(paused.durationSeconds).toBe(600);
       const resumed = (await app.loggingService.resumeDraft('a', utc(10, 8, 20)))!;
       expect(resumed.startedAt).toEqual(utc(10, 8, 18));
+      expect(resumed.timerStartedAt).toEqual(utc(10, 8, 20));
       const done = await app.loggingService.submit(
         opened.id,
         new Date(utc(10, 8, 20).getTime() + 300_000),
@@ -266,71 +212,280 @@ export function runLifecycleSuite(
       expect(done.durationSeconds).toBe(900);
     });
 
-    it('plans a session, then ticks it off a set at a time', async () => {
-      const draft = await app.loggingService.newDraft('a', utc(10, 10, 8));
-      const plan = exerciseLogEntry({
-        exerciseId: 'bb-back-squat',
-        exerciseName: 'Back Squat',
-        sets: [setLog({ reps: 5, loadKg: 100 }), setLog({ reps: 5, loadKg: 100 })],
-      });
-      await app.loggingService.planExercise(draft.id, plan);
-      await app.loggingService.planExercise(draft.id, run(5));
-      expect((await app.logs.getById(draft.id))!.plan.map((e) => e.exerciseId)).toEqual([
+    it('logs a workout a set at a time, each one timed', async () => {
+      const squat = loggableFromEntry(squats(5, 100));
+      const running = loggableFromEntry(run(5));
+      const minutes = (n: number) => new Date(utc(10, 10, 9).getTime() + n * 60_000);
+      const draft = await app.loggingService.startLog('a', utc(10, 10, 9));
+      await app.loggingService.addExercise(draft.id, squat);
+      await app.loggingService.addExercise(draft.id, running);
+      // Adding one that's there already changes nothing.
+      const same = await app.loggingService.addExercise(draft.id, squat);
+      expect(same.entries.map((e) => [e.exerciseId, e.sets.length])).toEqual([
+        ['bb-back-squat', 0],
+        ['bw-run', 0],
+      ]);
+
+      const set = (reps: number) => setLog({ reps, loadKg: 100 });
+      await app.loggingService.logSet(draft.id, squat, set(5), minutes(2));
+      await app.loggingService.logSet(draft.id, squat, set(3), minutes(5));
+      const logged = await app.loggingService.logSet(draft.id, squat, set(4), minutes(8));
+      expect(logged.entries[0].sets.map((s) => [s.reps, s.at])).toEqual([
+        [5, minutes(2)],
+        [3, minutes(5)],
+        [4, minutes(8)],
+      ]);
+
+      // A set is corrected in place, keeping its time.
+      const fixed = await app.loggingService.updateSet(draft.id, squat.id, 1, set(6));
+      expect(fixed.entries[0].sets[1]).toMatchObject({ reps: 6, at: minutes(5) });
+      // One is taken out, and put back where it was.
+      const without = await app.loggingService.removeSet(draft.id, squat.id, 0);
+      expect(without.entries[0].sets.map((s) => s.reps)).toEqual([6, 4]);
+      const back = await app.loggingService.logSet(
+        draft.id,
+        squat,
+        logged.entries[0].sets[0],
+        minutes(9),
+        0,
+      );
+      expect(back.entries[0].sets.map((s) => [s.reps, s.at])).toEqual([
+        [5, minutes(2)],
+        [6, minutes(5)],
+        [4, minutes(8)],
+      ]);
+
+      // A set of an exercise not added yet adds it.
+      const plank = { id: 'bw-plank', name: 'Plank', track: 'time', takesLoad: false } as const;
+      const more = await app.loggingService.logSet(
+        draft.id,
+        { ...plank, distanceKind: null },
+        setLog({ seconds: 45 }),
+        minutes(12),
+      );
+      expect(more.entries.map((e) => e.exerciseId)).toEqual([
         'bb-back-squat',
         'bw-run',
+        'bw-plank',
       ]);
-      await expect(
-        app.loggingService.planExercise(draft.id, { ...plan, sets: [] }),
-      ).rejects.toBeInstanceOf(DomainError);
 
-      // The first set logged starts the clock.
+      await expect(
+        app.loggingService.logSet(draft.id, squat, setLog({ reps: 5000 }), now),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(
+        app.loggingService.updateSet(draft.id, squat.id, 7, set(5)),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(app.loggingService.removeSet(draft.id, 'nope', 0)).rejects.toBeInstanceOf(
+        DomainError,
+      );
+
+      // Only what was done is shared: the run added and never done is left out.
+      await crateWithMembers(['a', 'b']);
+      const submitted = await app.loggingService.submit(draft.id, utc(10, 10, 10));
+      expect(submitted.entries.map((e) => e.exerciseId)).toEqual(['bb-back-squat', 'bw-plank']);
+      const [shared] = await app.logs.recentlySharedWith(submitted.sharedWith[0], 1);
+      expect(shared.entries.map((e) => e.sets.length)).toEqual([3, 1]);
+      expect(shared.entries[0].sets[1].at).toEqual(minutes(5));
+    });
+
+    it('a workout begins with its first set', async () => {
+      // Set up on Sunday night, on screen for ten minutes, then done on Monday.
+      const draft = await app.loggingService.startLog('a', utc(10, 11, 22));
+      await app.loggingService.addExercise(draft.id, loggableFromEntry(run(5)));
+      await app.loggingService.pauseTimer(draft.id, new Date(utc(10, 11, 22).getTime() + 600_000));
+      await app.loggingService.resumeDraft('a', utc(10, 12, 7));
       const first = await app.loggingService.logSet(
         draft.id,
-        'bb-back-squat',
-        setLog({ reps: 5, loadKg: 100 }),
-        utc(10, 10, 9),
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        new Date(utc(10, 12, 7).getTime() + 300_000),
       );
-      expect(first.startedAt).toEqual(utc(10, 10, 9));
-      expect(first.timerStartedAt).toEqual(utc(10, 10, 9));
-      await app.loggingService.logSet(
+      // It started as long ago as its clock has run: 15 minutes before the set.
+      expect(first.startedAt).toEqual(new Date(utc(10, 12, 7).getTime() - 600_000));
+      // Later sets leave the start where it is.
+      const second = await app.loggingService.logSet(
         draft.id,
-        'bb-back-squat',
-        setLog({ reps: 3, loadKg: 100 }),
-        now,
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        utc(10, 12, 8),
       );
-      await app.loggingService.undoSet(draft.id, 'bb-back-squat');
-      await app.loggingService.logSet(
-        draft.id,
-        'bb-back-squat',
+      expect(second.startedAt).toEqual(first.startedAt);
+    });
+
+    it('a finished workout takes changes a set at a time too', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const log = await logSession('a', utc(10, 9, 7), run(5), squats(5, 100));
+      const squat = loggableFromEntry(squats(5, 100));
+      // Sets added afterwards aren't timed.
+      const added = await app.loggingService.logSet(
+        log.id,
+        squat,
         setLog({ reps: 4, loadKg: 100 }),
         now,
       );
-      await app.loggingService.rateExercise(draft.id, 'bb-back-squat', 9);
-      await app.loggingService.skipSet(draft.id, 'bb-back-squat');
-      await app.loggingService.skipSet(draft.id, 'bw-run');
-      await expect(
-        app.loggingService.logSet(draft.id, 'bw-run', setLog({ reps: 1 }), now),
-      ).rejects.toBeInstanceOf(DomainError);
-      await expect(
-        app.loggingService.logSet(draft.id, 'bb-back-squat', setLog({ reps: 5000 }), now),
-      ).rejects.toBeInstanceOf(DomainError);
+      expect(added.entries[1].sets.map((s) => [s.reps, s.at])).toEqual([
+        [5, undefined],
+        [4, undefined],
+      ]);
+      expect(added.startedAt).toEqual(log.startedAt);
+      await app.loggingService.updateSet(log.id, squat.id, 0, setLog({ reps: 6, loadKg: 100 }));
+      const copy = (await app.logs.getShared(crate.id, log.id))!;
+      expect(copy.entries[1].sets.map((s) => s.reps)).toEqual([6, 4]);
 
-      const log = (await app.logs.getById(draft.id))!;
-      expect(log.entries).toHaveLength(1);
-      expect(log.entries[0].sets.map((s) => s.reps)).toEqual([5, 4]);
-      expect(log.entries[0].rpe).toBe(9);
-      expect(log.plan.map((e) => [e.exerciseId, e.sets.length])).toEqual([['bb-back-squat', 2]]);
-
-      // Only what was done is shared; the plan stays behind.
-      await crateWithMembers(['a', 'b']);
-      const submitted = await app.loggingService.submit(draft.id, utc(10, 10, 10));
-      expect(submitted.plan).toEqual([]);
-      const [shared] = await app.logs.recentlySharedWith(submitted.sharedWith[0], 1);
-      expect(shared.plan).toEqual([]);
-      expect(shared.entries[0].sets).toHaveLength(2);
-      await expect(app.loggingService.skipSet(draft.id, 'bb-back-squat')).rejects.toBeInstanceOf(
+      // An exercise goes with its last set, but a workout keeps at least one.
+      await app.loggingService.removeSet(log.id, squat.id, 0);
+      const runOnly = await app.loggingService.removeSet(log.id, squat.id, 0);
+      expect(runOnly.entries.map((e) => e.exerciseId)).toEqual(['bw-run']);
+      await expect(app.loggingService.removeSet(log.id, 'bw-run', 0)).rejects.toBeInstanceOf(
         DomainError,
       );
+      // An exercise comes back where it was.
+      const restored = await app.loggingService.recordEntry(log.id, squats(5, 100), 0);
+      expect(restored.entries.map((e) => e.exerciseId)).toEqual(['bb-back-squat', 'bw-run']);
+    });
+
+    it('a day is logged as it goes: shared from its first set, its time adding up', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const squat = loggableFromEntry(squats(5, 100));
+      const at = (seconds: number) => new Date(now.getTime() + seconds * 1000);
+      const set = (seconds?: number) =>
+        setLog({ reps: 5, loadKg: 100, ...(seconds === undefined ? {} : { at: at(seconds) }) });
+
+      // The exercise was added at 09:00 and its first set done a minute later.
+      const log = await app.loggingService.startDay('a', squat, set(60), now, at(60));
+      expect(isSubmitted(log)).toBe(true);
+      expect(log).toMatchObject({
+        startedAt: now,
+        completedAt: at(60),
+        durationSeconds: 60,
+        sharedWith: [crate.id],
+      });
+      expect(log.entries).toEqual([{ ...squats(5, 100), at: now, sets: [set(60)] }]);
+      // Nothing was started, and nothing is left to finish.
+      expect(await app.loggingService.currentLog('a')).toBeNull();
+      expect((await app.logs.getShared(crate.id, log.id))!.entries).toEqual(log.entries);
+
+      // Each set after it counts the time since the last.
+      const second = await app.loggingService.logSet(log.id, squat, set(240), at(240));
+      expect(second.durationSeconds).toBe(240);
+      // A new exercise is timed from when it was added; the rest before it counts too.
+      const third = await app.loggingService.logSet(
+        log.id,
+        loggableFromEntry(run(5)),
+        { ...run(5).sets[0], at: at(2000) },
+        at(2000),
+        undefined,
+        at(300),
+      );
+      expect(third.entries[1].at).toEqual(at(300));
+      expect(third.durationSeconds).toBe(2000);
+      expect(third.startedAt).toEqual(now);
+      expect((await app.logs.getShared(crate.id, log.id))!.durationSeconds).toBe(2000);
+
+      // A set with no time, or one put back where it was, isn't time spent.
+      const untimed = await app.loggingService.logSet(log.id, squat, set(), at(2100));
+      const putBack = await app.loggingService.logSet(log.id, squat, set(2200), at(2200), 0);
+      expect([untimed.durationSeconds, putBack.durationSeconds]).toEqual([2000, 2000]);
+      expect(putBack.entries[0].sets[0]).toEqual(set(2200));
+      // Over an hour since the last thing logged is a break. After one, an
+      // exercise counts from when it was added.
+      const later = 2200 + 2 * 3600;
+      const afterBreak = await app.loggingService.logSet(log.id, squat, set(later), at(later));
+      expect(afterBreak.durationSeconds).toBe(2000);
+      const plank = loggableFromEntry(
+        exerciseLogEntry({
+          exerciseId: 'bw-plank',
+          exerciseName: 'Plank',
+          track: 'time',
+          sets: [],
+        }),
+      );
+      const again = await app.loggingService.logSet(
+        log.id,
+        plank,
+        setLog({ seconds: 60, at: at(later + 7300) }),
+        at(later + 7300),
+        undefined,
+        at(later + 7200),
+      );
+      expect(again.durationSeconds).toBe(2100);
+
+      // Not from the future, and not what nobody could do.
+      await expect(
+        app.loggingService.startDay('b', squat, set(), at(60), now),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(
+        app.loggingService.startDay('b', squat, setLog({ reps: 5000, loadKg: 100 }), now, now),
+      ).rejects.toBeInstanceOf(DomainError);
+      expect(await app.logs.forPeach('b')).toEqual([]);
+    });
+
+    it('an exercise’s time is corrected, and it takes its place on the timeline', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const squat = loggableFromEntry(squats(5, 100));
+      const log = await app.loggingService.startDay('a', squat, squats(5, 100).sets[0], now, now);
+      await app.loggingService.logSet(
+        log.id,
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        utc(10, 10, 10),
+        undefined,
+        utc(10, 10, 10),
+      );
+
+      // The run was first thing, in fact.
+      const moved = await app.loggingService.setExerciseTime(
+        log.id,
+        'bw-run',
+        utc(10, 10, 8),
+        utc(10, 10, 11),
+      );
+      expect(moved.entries.map((e) => [e.exerciseId, e.at])).toEqual([
+        ['bw-run', utc(10, 10, 8)],
+        ['bb-back-squat', now],
+      ]);
+      expect(moved.startedAt).toEqual(utc(10, 10, 8));
+      expect(moved.entries[0].sets).toEqual(run(5).sets);
+      const copy = (await app.logs.getShared(crate.id, log.id))!;
+      expect(copy.entries.map((e) => e.exerciseId)).toEqual(['bw-run', 'bb-back-squat']);
+
+      // Not into the future, and only what's in the log.
+      await expect(
+        app.loggingService.setExerciseTime(log.id, 'bw-run', utc(10, 10, 12), utc(10, 10, 11)),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(
+        app.loggingService.setExerciseTime(log.id, 'kb-swing', utc(10, 10, 8), utc(10, 10, 11)),
+      ).rejects.toBeInstanceOf(DomainError);
+    });
+
+    it('settles workouts left unfinished: shared as they stand, or dropped when empty', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(0);
+
+      // Ten minutes in on Friday, one set done, and never finished.
+      const draft = await app.loggingService.startLog('a', utc(10, 9, 7));
+      await app.loggingService.logSet(
+        draft.id,
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        new Date(utc(10, 9, 7).getTime() + 600_000),
+      );
+      await app.loggingService.addExercise(draft.id, loggableFromEntry(squats(5, 100)));
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(1);
+      const settled = (await app.logs.getById(draft.id))!;
+      expect(isSubmitted(settled)).toBe(true);
+      expect(settled.sharedWith).toEqual([crate.id]);
+      // The exercise nothing was logged for doesn't come along.
+      expect(settled.entries.map((e) => e.exerciseId)).toEqual(['bw-run']);
+      // Its clock, left running, stopped with its last set: not a day later.
+      expect(settled).toMatchObject({ startedAt: utc(10, 9, 7), durationSeconds: 600 });
+      expect(await app.logs.getShared(crate.id, draft.id)).not.toBeNull();
+
+      const empty = await app.loggingService.startLog('a', now);
+      await app.loggingService.addExercise(empty.id, loggableFromEntry(run(5)));
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(0);
+      expect(await app.logs.getById(empty.id)).toBeNull();
+      expect(await app.loggingService.currentLog('a')).toBeNull();
     });
 
     it('deletes a workout with its Crate copies, and puts it back', async () => {
@@ -355,22 +510,22 @@ export function runLifecycleSuite(
       expect(await app.logs.getShared(two.id, log.id)).toBeNull();
       expect((await app.logs.getById(log.id))?.sharedWith).toEqual([one.id]);
 
-      // A draft goes and comes back as it was.
-      const draft = await app.loggingService.newDraft('a', now);
-      await app.loggingService.planExercise(draft.id, run(3));
+      // A workout under way goes and comes back as it was.
+      const draft = await app.loggingService.startLog('a', now);
+      await app.loggingService.recordEntry(draft.id, run(3));
       const gone = await app.loggingService.deleteLog(draft.id, 'a');
       expect(await app.loggingService.currentLog('a')).toBeNull();
       await app.loggingService.restoreLog(gone);
-      expect((await app.loggingService.currentLog('a'))?.plan).toEqual([run(3)]);
+      expect((await app.loggingService.currentLog('a'))?.entries).toEqual([run(3)]);
     });
 
-    it('removing an exercise from a draft takes its plan too', async () => {
-      const draft = await app.loggingService.newDraft('a', now);
-      await app.loggingService.planExercise(draft.id, run(5));
-      await app.loggingService.logSet(draft.id, 'bw-run', run(5).sets[0], now);
+    it('removing an exercise from a workout under way takes its sets', async () => {
+      const draft = await app.loggingService.startLog('a', now);
+      await app.loggingService.logSet(draft.id, loggableFromEntry(run(5)), run(5).sets[0], now);
       const removed = await app.loggingService.removeEntry(draft.id, 'bw-run');
-      expect(removed.plan).toEqual([]);
       expect(removed.entries).toEqual([]);
+      // With nothing done, there's nothing to finish.
+      await expect(app.loggingService.submit(draft.id, now)).rejects.toBeInstanceOf(DomainError);
     });
 
     it('rejects implausible entries and empty logs', async () => {
@@ -426,16 +581,9 @@ export function runLifecycleSuite(
       expect(await app.votingService.currentRules(crate.id)).toEqual(DEFAULT_RULES);
 
       await app.votingService.castBallot(crate.id, 'a', rules({ runWalk: 100 }), now);
-      await app.votingService.castBallot(
-        crate.id,
-        'b',
-        { ...rules({ reps: 100 }), plan: { bonus: 10, penalty: 100 } },
-        now,
-      );
+      await app.votingService.castBallot(crate.id, 'b', rules({ reps: 100 }), now);
       const tally = await app.votingService.currentRules(crate.id);
-      expect(tally.weights).toEqual(categoryWeights({ runWalk: 50, reps: 50 }));
-      // The lower middle vote of two.
-      expect(tally.plan).toEqual({ bonus: 10, penalty: 50 });
+      expect(tally).toEqual({ weights: categoryWeights({ runWalk: 50, reps: 50 }) });
 
       // Changing a vote replaces it.
       await app.votingService.castBallot(crate.id, 'b', rules({ runWalk: 100 }), now);
@@ -448,7 +596,7 @@ export function runLifecycleSuite(
       expect((await app.votingService.currentRules(crate.id)).weights.ride).toBe(0);
     });
 
-    it('only members vote, and only with a full budget and rules in range', async () => {
+    it('only members vote, and only with a full budget', async () => {
       const crate = await crateWithMembers(['a']);
       await expect(
         app.votingService.castBallot(crate.id, 'b', DEFAULT_RULES, now),
@@ -461,20 +609,11 @@ export function runLifecycleSuite(
           now,
         ),
       ).rejects.toBeInstanceOf(DomainError);
-      await expect(
-        app.votingService.castBallot(
-          crate.id,
-          'a',
-          { ...DEFAULT_RULES, plan: { ...DEFAULT_PLAN_RULES, penalty: 101 } },
-          now,
-        ),
-      ).rejects.toBeInstanceOf(DomainError);
     });
   });
 
-  describe(`${backend} Plans`, () => {
-    /** a and b in a Crate scoring only running and reps, playing from Monday 12 October. */
-    async function season() {
+  describe(`${backend} Matchup scores`, () => {
+    it('a week is worth the workouts logged in it, nothing more', async () => {
       const crate = await crateWithMembers(['a', 'b']);
       await app.votingService.castBallot(crate.id, 'a', rules({ runWalk: 50, reps: 50 }), now);
       const s = await app.seasonService.createSeason({
@@ -484,123 +623,19 @@ export function runLifecycleSuite(
         weeks: 2,
         now,
       });
-      return { season: s, rounds: await app.seasons.roundsOf(s.id) };
-    }
-    const plan = (peachId: string, day: number, exercises: ReturnType<typeof run>[], at = now) =>
-      app.planService.saveWorkout({
-        peachId,
-        weekStart: localDate(2026, 10, 12),
-        workout: { day: localDate(2026, 10, day), name: 'Run', locationId: null, exercises },
-        now: at,
-      });
-
-    it('commit to what the plan is worth until the week starts, then score a bonus or a penalty', async () => {
-      const { season: s, rounds } = await season();
-      const [week1] = rounds;
-      await plan('a', 13, [run(10)]);
-      await plan('b', 14, [run(20)]);
-      const committed = (id: string) => app.planService.committed(s.id, week1.id, id);
-      // 10 km = two pars at 50 points; 20 km = four.
-      expect(await committed('a')).toBe(100);
-      expect(await committed('b')).toBe(200);
-      const commitment = await app.seasons.getCommitment(s.id, week1.id, 'b');
-      expect(commitment?.locksAt).toEqual(utc(10, 12));
-
-      // Planning more raises it.
-      const thursday = await plan('a', 15, [run(5)]);
-      expect(await committed('a')).toBe(150);
-      // Once the week starts it is fixed, whatever the plan does.
-      await app.planService.removeWorkout(
-        'a',
-        localDate(2026, 10, 12),
-        thursday.id,
-        utc(10, 12, 1),
-      );
-      expect(await committed('a')).toBe(150);
-      expect((await app.planService.plan('a', localDate(2026, 10, 12), now)).workouts).toHaveLength(
-        1,
-      );
-
-      // a runs 16 km of 15 planned; b 10 of 20.
+      const [week1] = await app.seasons.roundsOf(s.id);
+      // a runs 16 km, b 10: 5 km is a par, worth 50 points.
       await logSession('a', utc(10, 13, 7), run(16));
       await logSession('b', utc(10, 14, 7), run(10));
       await app.seasonService.syncSeason(s.id, utc(10, 19, 7));
       const [m] = await app.seasons.matchupsInRound(week1.id);
       const board = (await app.seasonService.board(m.id))!;
       const side = (id: string) => (board.home.peachId === id ? board.home : board.away!);
-      // Hit: 160 earned plus 25% of 150.
-      expect(side('a').committed).toBe(150);
-      expect(side('a').score).toMatchObject({ hit: true, plan: 37.5, total: 197.5 });
-      // Short by 100: 100 earned less 50% of it.
-      expect(side('b').score).toMatchObject({ hit: false, plan: -50, total: 50 });
+      expect(side('a').score.total).toBe(160);
+      expect(side('b').score.total).toBe(100);
       const result = (await app.seasons.getMatchup(m.id))!.result!;
-      expect(m.homePeachId === 'a' ? result.homePoints : result.awayPoints).toBe(197.5);
-    });
-
-    it('a plan made before the Season is scheduled is picked up by the next sync', async () => {
-      await plan('a', 13, [run(5)]);
-      const { season: s, rounds } = await season();
-      expect(await app.planService.committed(s.id, rounds[0].id, 'a')).toBe(0);
-      await app.seasonService.syncPeach('a', now);
-      expect(await app.planService.committed(s.id, rounds[0].id, 'a')).toBe(50);
-    });
-
-    it('checks what is planned', async () => {
-      await expect(plan('a', 19, [run(5)])).rejects.toBeInstanceOf(DomainError);
-      await expect(plan('a', 13, [])).rejects.toBeInstanceOf(DomainError);
-      await expect(plan('a', 13, [run(500)])).rejects.toBeInstanceOf(DomainError);
-      const saved = await plan('a', 13, [run(5)]);
-      expect(saved.name).toBe('Run');
-    });
-
-    it('launch a planned workout into the log, once', async () => {
-      const monday = localDate(2026, 10, 12);
-      const workout = await plan('a', 13, [run(5), squats(5, 60)]);
-      const log = await app.planService.launch('a', monday, workout.id, utc(10, 13, 7));
-      expect(log.plan.map((e) => e.exerciseId)).toEqual(['bw-run', 'bb-back-squat']);
-      expect(log.startedAt).toEqual(utc(10, 13, 7));
-      const linked = (await app.planService.plan('a', monday, now)).workouts[0];
-      expect(linked.logId).toBe(log.id);
-      // Launching it again carries on with the same log.
-      expect((await app.planService.launch('a', monday, workout.id, utc(10, 13, 8))).id).toBe(
-        log.id,
-      );
-      // Another workout can't start while this one has sets logged.
-      const other = await plan('a', 14, [run(3)]);
-      await app.loggingService.logSet(log.id, 'bw-run', run(5).sets[0], utc(10, 13, 7));
-      await expect(
-        app.planService.launch('a', monday, other.id, utc(10, 13, 8)),
-      ).rejects.toBeInstanceOf(DomainError);
-      // Once it's done, it's done.
-      await app.loggingService.submit(log.id, utc(10, 13, 9));
-      await expect(
-        app.planService.launch('a', monday, workout.id, utc(10, 13, 10)),
-      ).rejects.toBeInstanceOf(DomainError);
-      // An empty draft gives way to a launch.
-      const draft = await app.loggingService.newDraft('a', utc(10, 14, 6));
-      const next = await app.planService.launch('a', monday, other.id, utc(10, 14, 7));
-      expect(next.id).not.toBe(draft.id);
-      expect(await app.logs.getById(draft.id)).toBeNull();
-    });
-
-    it('repeat a week into the next, on the same weekdays', async () => {
-      const { season: s, rounds } = await season();
-      await plan('a', 13, [run(5)]);
-      await plan('a', 17, [run(10)]);
-      const copied = await app.planService.repeatWeek(
-        'a',
-        localDate(2026, 10, 12),
-        localDate(2026, 10, 19),
-        utc(10, 13),
-      );
-      expect(copied).toBe(2);
-      const next = await app.planService.plan('a', localDate(2026, 10, 19), now);
-      expect(next.workouts.map((w) => w.day)).toEqual(['2026-10-20', '2026-10-24']);
-      expect(next.workouts.every((w) => w.logId === null)).toBe(true);
-      expect(await app.planService.committed(s.id, rounds[1].id, 'a')).toBe(150);
-      await expect(
-        app.planService.repeatWeek('a', localDate(2026, 11, 2), localDate(2026, 11, 9), now),
-      ).rejects.toBeInstanceOf(DomainError);
+      expect(m.homePeachId === 'a' ? result.homePoints : result.awayPoints).toBe(160);
+      expect(winnerId((await app.seasons.getMatchup(m.id))!)).toBe('a');
     });
   });
 
@@ -665,13 +700,13 @@ export function runLifecycleSuite(
         return [board.home, board.away].find((s) => s?.peachId === 'b')!;
       };
       expect((await side()).logs[0].entries.map((e) => e.exerciseId)).toEqual(['bb-back-squat']);
-      expect((await side()).score.workouts.total).toBeCloseTo(3.33, 2);
+      expect((await side()).score.total).toBeCloseTo(3.33, 2);
 
       // Correcting the run ends the dispute: 4 km counts again.
       const corrected = await app.loggingService.recordEntry(log.id, run(4));
       [view] = await app.disputeService.views(crate.id, [corrected]);
       expect(view.applies).toBe(false);
-      expect((await side()).score.workouts.total).toBeCloseTo(43.33, 2);
+      expect((await side()).score.total).toBeCloseTo(43.33, 2);
 
       // Once the week is over, its scores are final.
       await app.seasonService.syncSeason(season.id, utc(10, 13));
@@ -1082,7 +1117,7 @@ export function runLifecycleSuite(
       expect(stored.bots.map((b) => b.id)).toEqual([botId(crate.id, 1), botId(crate.id, 2)]);
     });
 
-    it('play a Season: committed, logging through the week, scored at the close', async () => {
+    it('play a Season: logging through the week, scored at the close', async () => {
       const crate = await crateWithMembers(['a']);
       const bot = await addBot(crate.id, 'a', 'strong');
       const season = await app.seasonService.createSeason({
@@ -1093,16 +1128,9 @@ export function runLifecycleSuite(
         now,
       });
       expect(season.participantIds).toEqual(['a', bot.id].sort());
-      const [week1, week2] = await app.seasons.roundsOf(season.id);
+      const [week1] = await app.seasons.roundsOf(season.id);
       const matchup = (await app.seasons.matchupsInRound(week1.id))[0];
       expect(matchup.awayPeachId === bot.id || matchup.homePeachId === bot.id).toBe(true);
-
-      // The bot's plan shows a week ahead, and holds at the lock.
-      const committed = await app.planService.committed(season.id, week1.id, bot.id);
-      expect(committed).toBeGreaterThan(0);
-      expect(await app.planService.committed(season.id, week2.id, bot.id)).toBe(0);
-      const commitment = (await app.seasons.getCommitment(season.id, week1.id, bot.id))!;
-      expect(commitment.locksAt).toEqual(utc(10, 12));
 
       // Nothing done before the week; then its workouts arrive as they finish.
       await app.seasonService.syncSeason(season.id, utc(10, 12, 1));
@@ -1118,7 +1146,6 @@ export function runLifecycleSuite(
       const week = await side();
       expect(week.logs.length).toBeGreaterThanOrEqual(midweek);
       expect(week.logs.length).toBeGreaterThan(0);
-      expect(week.committed).toBe(committed);
       expect(week.logs.every((l) => l.peachId === bot.id && l.sharedWith[0] === crate.id)).toBe(
         true,
       );
@@ -1213,14 +1240,6 @@ export function runLifecycleSuite(
       expect(shared.some((e) => e.peachId === 'ada' && e.exercise.id.startsWith('custom-'))).toBe(
         true,
       );
-      // Everyone planned this week; for next week, everyone but you.
-      const [, , current, next] = rounds;
-      expect(await demo.planService.committed(season.id, current.id, 'me')).toBeGreaterThan(0);
-      expect(await demo.planService.committed(season.id, next.id, 'me')).toBe(0);
-      expect(await demo.planService.committed(season.id, next.id, 'ada')).toBeGreaterThan(0);
-      // Your workouts this week went in against your plan.
-      const plan = await demo.plans.get('me', current.weekStart);
-      expect(plan?.workouts.length).toBeGreaterThan(0);
     });
   });
 }

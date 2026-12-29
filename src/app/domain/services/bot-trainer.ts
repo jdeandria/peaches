@@ -6,20 +6,27 @@ import { Exercise } from '../exercises/exercise';
 import { ExerciseCatalog } from '../exercises/exercise-catalog';
 import { BotLevel, BotStyle, CrateBot, isActiveBot, isBotId } from '../models/bot';
 import { Crate } from '../models/crate';
-import { PlannedWorkout, WeekPlan } from '../models/week-plan';
 import { ExerciseLogEntry, SetLog, WorkoutLog, workoutLog } from '../models/workout-log';
-import { plannedSessionSeconds } from './scoring-service';
 import { templateWorkout, WORKOUT_TEMPLATES, WorkoutTemplate } from './workout-templates';
+
+/** A workout a bot means to do in a week, before the day decides how it goes. */
+export interface BotSession {
+  /** The id of the log it becomes, if the bot does it. */
+  readonly id: string;
+  readonly day: LocalDate;
+  readonly name: string;
+  readonly exercises: readonly ExerciseLogEntry[];
+}
 
 /** How each level trains. */
 interface LevelProfile {
-  /** Workouts planned a week: one of these. */
+  /** Workouts it sets out to do a week: one of these. */
   readonly workouts: readonly number[];
-  /** Chance of doing each planned workout. */
+  /** Chance of doing each of them. */
   readonly reliability: number;
-  /** How much of a planned workout gets done, from `effort[0]` to `effort[1]`. */
+  /** How much of a workout gets done, from `effort[0]` to `effort[1]`. */
   readonly effort: readonly [number, number];
-  /** Planned reps, holds and distances against a template's. */
+  /** Reps, holds and distances against a template's. */
   readonly volume: number;
   /** Sets of each strength exercise. */
   readonly sets: number;
@@ -69,7 +76,7 @@ const STYLE_TEMPLATES: Readonly<Record<BotStyle, readonly string[]>> = {
 /** Hours of the day (in the Crate's zone) a bot starts a workout. */
 const START_HOURS = [6, 7, 7, 12, 17, 18, 18, 19, 20];
 
-/** `bot_<crateId>_<n>_<yyyy-MM-dd>_<i>`: the i-th workout planned the week of that Monday. */
+/** `bot_<crateId>_<n>_<yyyy-MM-dd>_<i>`: the i-th workout of the week of that Monday. */
 const BOT_LOG_ID = /^(bot_.+_\d+)_(\d{4}-\d{2}-\d{2})_(\d+)$/;
 
 /** The bot and week a bot's log id comes from, or null for anyone else's. */
@@ -89,22 +96,21 @@ export function parseBotLogId(
 const CACHE_LIMIT = 400;
 
 /**
- * Plays a Crate's bots (see {@link CrateBot}): what each plans every week
- * and the workouts it then does. Everything is a pure function of the bot
- * (id, level, style), the week and the Crate's time zone, seeded with
- * {@link stableHash}, so every device works out the same plans, the same
- * workouts at the same times and so the same matchup results, without
- * anything being stored.
+ * Plays a Crate's bots (see {@link CrateBot}): the workouts each does every
+ * week. Everything is a pure function of the bot (id, level, style), the
+ * week and the Crate's time zone, seeded with {@link stableHash}, so every
+ * device works out the same workouts at the same times and so the same
+ * matchup results, without anything being stored.
  *
- * A bot plans from the same templates Peaches can (`workout-templates.ts`),
- * scaled to its level, then does each planned workout with its level's
- * reliability, some better than planned and some worse. A workout is
+ * A bot sets out a week of workouts from ready-made shapes
+ * (`workout-templates.ts`), scaled to its level, then does each with its
+ * level's reliability, some days better and some worse. A workout is
  * shared with the Crate once it's finished, so a matchup's live score
  * grows through the week, and a log only exists while the bot was in the
  * Crate.
  */
 export class BotTrainer {
-  private readonly plans = new Map<string, WeekPlan>();
+  private readonly weeks = new Map<string, readonly BotSession[]>();
   private readonly workouts = new Map<string, readonly WorkoutLog[]>();
 
   constructor(
@@ -112,20 +118,21 @@ export class BotTrainer {
     private readonly zone: ZoneClock,
   ) {}
 
-  /** What `bot` plans for the week of `weekStart` (any day of it). */
-  plan(bot: CrateBot, weekStart: LocalDate): WeekPlan {
+  /** The workouts `bot` sets out to do in the week of `weekStart` (any day of it), in day order. */
+  sessions(bot: CrateBot, weekStart: LocalDate): readonly BotSession[] {
     const monday = startOfWeek(weekStart);
     const key = `${bot.id}|${bot.level}|${bot.style}|${monday}`;
-    const cached = this.plans.get(key);
+    const cached = this.weeks.get(key);
     if (cached) return cached;
     const profile = BOT_LEVEL_PROFILES[bot.level];
+    // The seed says "plan" because it always has: changing it would change every bot's week.
     const random = randomFor(`${key}|plan`);
     const pick = <T>(items: readonly T[]): T => items[random.nextInt(items.length)];
     const count = pick(profile.workouts);
     const days = shuffled([0, 1, 2, 3, 4, 5, 6], random)
       .slice(0, count)
       .sort((a, b) => a - b);
-    const workouts: PlannedWorkout[] = days.map((offset, i) => {
+    const sessions: BotSession[] = days.map((offset, i) => {
       const template = templateById(pick(STYLE_TEMPLATES[bot.style]));
       const exercises = templateWorkout(template, this.catalog, random.nextInt(0x7fffffff)).map(
         (e) => this.scaled(e, bot),
@@ -134,22 +141,19 @@ export class BotTrainer {
         id: `${bot.id}_${monday}_${i}`,
         day: addDays(monday, offset),
         name: template.name,
-        locationId: null,
         exercises,
-        logId: null,
       };
     });
-    const plan: WeekPlan = { peachId: bot.id, weekStart: monday, workouts, updatedAt: bot.addedAt };
-    return remember(this.plans, key, plan);
+    return remember(this.weeks, key, sessions);
   }
 
   /**
    * Every workout `bot` does in the week of `weekStart`, finished or not,
-   * in order. Planned workouts it skips aren't there.
+   * in order. Those it skips aren't there.
    */
   weekLogs(bot: CrateBot, crate: Pick<Crate, 'id' | 'timeZone'>, weekStart: LocalDate) {
-    const plan = this.plan(bot, weekStart);
-    const seed = `${bot.id}|${bot.level}|${bot.style}|${plan.weekStart}`;
+    const monday = startOfWeek(weekStart);
+    const seed = `${bot.id}|${bot.level}|${bot.style}|${monday}`;
     const key = `${seed}|${crate.id}|${crate.timeZone}`;
     const cached = this.workouts.get(key);
     if (cached) return cached;
@@ -157,26 +161,26 @@ export class BotTrainer {
     const logs: WorkoutLog[] = [];
     // One stream for the week, drawn in the same order on every device.
     const random = randomFor(`${seed}|done`);
-    for (const planned of plan.workouts) {
+    for (const session of this.sessions(bot, monday)) {
       const done = random.nextDouble() < profile.reliability;
       const [low, high] = profile.effort;
       const effort = low + random.nextDouble() * (high - low);
-      const entries = planned.exercises.map((e) => ({
+      const entries = session.exercises.map((e) => ({
         ...e,
         sets: e.sets.map((s) => performed(s, effort)),
       }));
       const hour = START_HOURS[random.nextInt(START_HOURS.length)];
       const minute = 15 * random.nextInt(4);
       const startedAt = new Date(
-        this.zone.startOfDay(planned.day, crate.timeZone).getTime() + (hour * 60 + minute) * 60_000,
+        this.zone.startOfDay(session.day, crate.timeZone).getTime() + (hour * 60 + minute) * 60_000,
       );
       const durationSeconds = Math.round(
-        plannedSessionSeconds(entries) * (0.9 + 0.2 * random.nextDouble()),
+        sessionSeconds(entries) * (0.9 + 0.2 * random.nextDouble()),
       );
       if (!done) continue;
       logs.push(
         workoutLog({
-          id: planned.id,
+          id: session.id,
           peachId: bot.id,
           startedAt,
           completedAt: new Date(startedAt.getTime() + durationSeconds * 1000),
@@ -286,7 +290,28 @@ export function botLoadKg(exercise: Exercise | undefined, level: BotLevel): numb
   return Math.max(2.5, roundTo(BOT_LEVEL_PROFILES[level].baseKg * share, 2.5));
 }
 
-/** A planned set as done on a day the bot gave `effort` of what it planned. */
+/** A set without a time, and the rest after it. */
+const SET_SECONDS = 120;
+/** The rest after a timed set (a distance is one effort, with none). */
+const REST_SECONDS = 60;
+
+/**
+ * How long a session of these sets takes: each untimed set two minutes
+ * with its rest, a timed set its time and a minute's rest, a distance its
+ * time.
+ */
+export function sessionSeconds(exercises: readonly ExerciseLogEntry[]): number {
+  let seconds = 0;
+  for (const e of exercises) {
+    for (const set of e.sets) {
+      if (set.seconds === null) seconds += SET_SECONDS;
+      else seconds += set.seconds + (set.meters === null ? REST_SECONDS : 0);
+    }
+  }
+  return seconds;
+}
+
+/** A set as done on a day the bot gave `effort` of what it set out to do. */
 function performed(set: SetLog, effort: number): SetLog {
   const scale = (n: number | null, step: number) =>
     n === null ? null : Math.max(step, roundTo(n * effort, step));

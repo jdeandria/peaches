@@ -1,4 +1,4 @@
-// The bundled exercise library (catalog version 1).
+// The bundled exercise library (catalog version 2).
 //
 // Conventions
 // * ids are stable kebab-case slugs prefixed by the primary equipment
@@ -22,7 +22,7 @@ import {
   MuscleGroup,
 } from './taxonomy';
 
-export const STANDARD_CATALOG_VERSION = 1;
+export const STANDARD_CATALOG_VERSION = 2;
 
 /** Optional fields; anything left out takes the default shown. */
 interface Options {
@@ -144,6 +144,7 @@ const SQUAT: Exercise[] = [
     lat: 'alternating',
     d: 3,
     js: ['knee', 'hip'],
+    al: ['Archer Squat'],
   }),
   e('bw-squat-to-stand', 'Squat to Stand', 'squat', ['quadriceps', 'glutes', 'hamstrings'], {
     mod: 'mobility',
@@ -158,6 +159,7 @@ const SQUAT: Exercise[] = [
     met: 6,
     js: ['knee'],
     fam: 'squat',
+    al: ['Dumbbell Goblet Squat'],
     cues: 'Hold the weight at your chest, elbows inside knees at the bottom.',
   }),
   e('db-front-squat', 'Dumbbell Front Squat', 'squat', ['quadriceps', 'glutes'], {
@@ -292,6 +294,13 @@ const SQUAT: Exercise[] = [
     met: 4.5,
     js: ['knee'],
     fam: 'squat',
+  }),
+  e('mc-single-leg-press', 'Single Leg Leg Press', 'squat', ['quadriceps', 'glutes'], {
+    eq: ['weightMachine'],
+    m: 'loadedReps',
+    lat: 'unilateral',
+    js: ['knee'],
+    al: ['Single Leg Press', 'Unilateral Leg Press'],
   }),
 ];
 
@@ -475,6 +484,7 @@ const HINGE: Exercise[] = [
     met: 6,
     js: ['lowerBack'],
     fam: 'deadlift',
+    al: ['Conventional Deadlift'],
     cues: 'Bar over mid-foot, lats tight, push the floor away.',
   }),
   e('bb-rdl', 'Barbell Romanian Deadlift', 'hinge', ['hamstrings', 'glutes'], {
@@ -541,6 +551,17 @@ const HINGE: Exercise[] = [
     eq: ['cableMachine'],
     m: 'loadedReps',
     met: 4.5,
+  }),
+  e('bb-rack-pull', 'Rack Pull', 'hinge', ['glutes', 'hamstrings', 'lowerBack'], {
+    secondary: ['upperBack', 'forearms'],
+    eq: ['barbell'],
+    m: 'loadedReps',
+    d: 3,
+    met: 6,
+    js: ['lowerBack'],
+    fam: 'deadlift',
+    al: ['Mid-Shin Rack Pull', 'Block Pull'],
+    cues: 'Bar on the pins at mid-shin, lats tight, stand tall.',
   }),
 ];
 
@@ -739,6 +760,19 @@ const LUNGE: Exercise[] = [
     lat: 'unilateral',
     js: ['knee'],
   }),
+  e(
+    'bw-reverse-lunge-front-kick',
+    'Reverse Lunge to Front Kick',
+    'lunge',
+    ['glutes', 'quadriceps'],
+    {
+      secondary: ['hamstrings', 'hipFlexors'],
+      lat: 'alternating',
+      met: 5.5,
+      js: ['knee'],
+      fam: 'lunge',
+    },
+  ),
 ];
 
 // ---- Horizontal Push -------------------------------------------------------
@@ -853,6 +887,7 @@ const HORIZONTAL_PUSH: Exercise[] = [
     met: 6,
     js: ['shoulder', 'elbow'],
     fam: 'dip',
+    al: ['Triceps Bar Dip', 'Triceps Dip', 'Chest Dip', 'Straight Dip'],
   }),
   e('db-floor-press', 'Dumbbell Floor Press', 'horizontalPush', ['chest', 'triceps'], {
     secondary: ['frontDelts'],
@@ -868,6 +903,7 @@ const HORIZONTAL_PUSH: Exercise[] = [
     met: 5.5,
     js: ['shoulder'],
     fam: 'press',
+    al: ['Flat Dumbbell Press', 'Flat Dumbbell Bench Press'],
   }),
   e('db-incline-press', 'Dumbbell Incline Press', 'horizontalPush', ['chest', 'frontDelts'], {
     secondary: ['triceps'],
@@ -876,6 +912,7 @@ const HORIZONTAL_PUSH: Exercise[] = [
     met: 5.5,
     js: ['shoulder'],
     fam: 'press',
+    al: ['Incline Dumbbell Bench Press'],
   }),
   e('db-single-arm-floor-press', 'Single Arm Floor Press', 'horizontalPush', ['chest', 'triceps'], {
     secondary: ['deepCore'],
@@ -915,6 +952,7 @@ const HORIZONTAL_PUSH: Exercise[] = [
     met: 5.5,
     js: ['shoulder'],
     fam: 'press',
+    al: ['Flat Barbell Bench Press', 'Flat Bench Press'],
     cues: 'Shoulder blades pinned, bar to lower chest, drive feet into floor.',
   }),
   e('bb-incline-bench-press', 'Barbell Incline Press', 'horizontalPush', ['chest', 'frontDelts'], {
@@ -925,6 +963,7 @@ const HORIZONTAL_PUSH: Exercise[] = [
     met: 5.5,
     js: ['shoulder'],
     fam: 'press',
+    al: ['Incline Bench Press', 'Incline Barbell Bench Press'],
   }),
   e('bb-close-grip-bench-press', 'Close Grip Bench Press', 'horizontalPush', ['triceps', 'chest'], {
     secondary: ['frontDelts'],
@@ -983,6 +1022,38 @@ const HORIZONTAL_PUSH: Exercise[] = [
     secondary: ['deepCore'],
     eq: ['suspensionTrainer'],
     js: ['shoulder'],
+  }),
+  e('plate-weighted-dip', 'Weighted Dip', 'horizontalPush', ['chest', 'triceps'], {
+    secondary: ['frontDelts'],
+    eq: ['dipStation', 'plate'],
+    m: 'loadedReps',
+    d: 5,
+    met: 6,
+    js: ['shoulder', 'elbow'],
+    fam: 'dip',
+    al: [
+      'Weighted Chest Dip',
+      'Weighted Straight Dip',
+      'Weighted Triceps Dip',
+      'Weighted Parallel Bar Dip',
+    ],
+  }),
+  e('bw-deficit-push-up', 'Deficit Push Up', 'horizontalPush', ['chest', 'triceps'], {
+    secondary: ['frontDelts', 'deepCore'],
+    d: 3,
+    met: 8,
+    js: ['wrist', 'shoulder'],
+    fam: 'push-up',
+    al: ['Deep Push Up'],
+    cues: 'Hands raised on blocks or handles; lower the chest below them.',
+  }),
+  e('bw-dive-bomber-push-up', 'Dive Bomber Push Up', 'horizontalPush', ['chest', 'frontDelts'], {
+    secondary: ['triceps', 'deepCore'],
+    d: 3,
+    met: 8,
+    js: ['shoulder', 'wrist'],
+    fam: 'push-up',
+    al: ['Hindu Push Up'],
   }),
 ];
 
@@ -1048,6 +1119,7 @@ const VERTICAL_PUSH: Exercise[] = [
     m: 'loadedReps',
     js: ['shoulder'],
     fam: 'overhead-press',
+    al: ['Overhead Dumbbell Press', 'Dumbbell Overhead Press'],
     cues: 'Ribs down, press to a locked out position over the ears.',
   }),
   e(
@@ -1071,6 +1143,7 @@ const VERTICAL_PUSH: Exercise[] = [
     d: 3,
     js: ['shoulder'],
     fam: 'overhead-press',
+    al: ['Dumbbell Arnold Press'],
   }),
   e('db-push-press', 'Dumbbell Push Press', 'verticalPush', ['frontDelts', 'triceps'], {
     secondary: ['quadriceps', 'glutes', 'deepCore'],
@@ -1088,6 +1161,7 @@ const VERTICAL_PUSH: Exercise[] = [
     lat: 'unilateral',
     js: ['shoulder'],
     fam: 'overhead-press',
+    al: ['Single Arm Overhead Press'],
   }),
   e('db-z-press', 'Dumbbell Z Press', 'verticalPush', ['frontDelts', 'triceps'], {
     secondary: ['deepCore'],
@@ -1139,7 +1213,7 @@ const VERTICAL_PUSH: Exercise[] = [
     d: 3,
     js: ['shoulder'],
     fam: 'overhead-press',
-    al: ['Strict Press', 'Military Press'],
+    al: ['Strict Press', 'Military Press', 'Standing Barbell Overhead Press'],
   }),
   e('bb-push-press', 'Barbell Push Press', 'verticalPush', ['frontDelts', 'triceps'], {
     secondary: ['quadriceps', 'glutes'],
@@ -1182,6 +1256,21 @@ const VERTICAL_PUSH: Exercise[] = [
     js: ['shoulder'],
     fam: 'overhead-press',
   }),
+  e(
+    'bb-seated-overhead-press',
+    'Seated Barbell Overhead Press',
+    'verticalPush',
+    ['frontDelts', 'triceps'],
+    {
+      secondary: ['sideDelts', 'upperBack'],
+      eq: ['barbell', 'bench'],
+      m: 'loadedReps',
+      d: 3,
+      js: ['shoulder'],
+      fam: 'overhead-press',
+      al: ['Seated Barbell Shoulder Press', 'Seated Military Press'],
+    },
+  ),
 ];
 
 // ---- Horizontal Pull -------------------------------------------------------
@@ -1248,6 +1337,7 @@ const HORIZONTAL_PULL: Exercise[] = [
     eq: ['dumbbell', 'bench'],
     m: 'loadedReps',
     fam: 'row',
+    al: ['Chest Supported Dumbbell Row'],
   }),
   e('db-renegade-row', 'Renegade Row', 'horizontalPull', ['lats', 'upperBack'], {
     secondary: ['deepCore', 'obliques', 'triceps'],
@@ -1311,6 +1401,7 @@ const HORIZONTAL_PULL: Exercise[] = [
     met: 6,
     js: ['lowerBack'],
     fam: 'row',
+    al: ['Barbell Pendlay Row'],
   }),
   e('bb-landmine-row', 'Landmine Row', 'horizontalPull', ['lats', 'upperBack'], {
     secondary: ['biceps'],
@@ -1333,6 +1424,7 @@ const HORIZONTAL_PULL: Exercise[] = [
     m: 'loadedReps',
     met: 4,
     js: ['shoulder'],
+    al: ['Cable Face Pull'],
   }),
   e('mc-seated-row', 'Machine Row', 'horizontalPull', ['lats', 'upperBack'], {
     secondary: ['biceps'],
@@ -1347,6 +1439,7 @@ const HORIZONTAL_PULL: Exercise[] = [
     d: 1,
     met: 4,
     fam: 'row',
+    al: ['Banded Bent Over Row', 'Band Bent Over Row'],
   }),
   e('band-face-pull', 'Band Face Pull', 'horizontalPull', ['rearDelts', 'upperBack'], {
     eq: ['resistanceBand'],
@@ -1359,6 +1452,7 @@ const HORIZONTAL_PULL: Exercise[] = [
     mech: 'isolation',
     d: 1,
     met: 3,
+    al: ['Banded Pull Apart'],
   }),
   e('trx-row', 'Suspension Trainer Row', 'horizontalPull', ['lats', 'upperBack'], {
     secondary: ['biceps', 'deepCore'],
@@ -1379,6 +1473,29 @@ const HORIZONTAL_PULL: Exercise[] = [
       fam: 'row',
     },
   ),
+  e('bb-t-bar-row', 'T-Bar Row', 'horizontalPull', ['lats', 'upperBack'], {
+    secondary: ['biceps', 'rearDelts'],
+    eq: ['barbell'],
+    m: 'loadedReps',
+    js: ['lowerBack'],
+    fam: 'row',
+    al: ['Two Arm Landmine Row'],
+  }),
+  e('bb-rear-delt-row', 'Barbell Rear Delt Row', 'horizontalPull', ['rearDelts', 'upperBack'], {
+    secondary: ['biceps'],
+    eq: ['barbell'],
+    m: 'loadedReps',
+    js: ['lowerBack', 'shoulder'],
+    al: ['Wide Grip Barbell Row'],
+  }),
+  e('bw-standing-iyt-raise', 'Standing IYT Raise', 'horizontalPull', ['upperBack', 'rearDelts'], {
+    secondary: ['sideDelts'],
+    mod: 'stability',
+    d: 1,
+    met: 3,
+    js: ['shoulder'],
+    al: ['IYT Raise', 'I-Y-T Raise', 'Standing Bodyweight IYT Raise', 'YTW Raise'],
+  }),
 ];
 
 // ---- Vertical Pull ---------------------------------------------------------
@@ -1486,6 +1603,7 @@ const VERTICAL_PULL: Exercise[] = [
     m: 'loadedReps',
     mech: 'isolation',
     met: 4,
+    al: ['Cable Straight Arm Pulldown'],
   }),
   e('mc-assisted-pull-up', 'Assisted Pull Up Machine', 'verticalPull', ['lats', 'biceps'], {
     eq: ['weightMachine'],
@@ -1506,6 +1624,41 @@ const VERTICAL_PULL: Exercise[] = [
     d: 1,
     met: 3,
   }),
+  e('plate-weighted-pull-up', 'Weighted Pull Up', 'verticalPull', ['lats', 'upperBack'], {
+    secondary: ['biceps', 'forearms', 'deepCore'],
+    eq: ['pullUpBar', 'plate'],
+    m: 'loadedReps',
+    d: 5,
+    met: 8,
+    js: ['shoulder', 'elbow'],
+    fam: 'pull-up',
+  }),
+  e('plate-weighted-chin-up', 'Weighted Chin Up', 'verticalPull', ['lats', 'biceps'], {
+    secondary: ['upperBack', 'forearms'],
+    eq: ['pullUpBar', 'plate'],
+    m: 'loadedReps',
+    d: 5,
+    met: 8,
+    js: ['shoulder', 'elbow'],
+    fam: 'pull-up',
+  }),
+  e('cb-wide-grip-lat-pulldown', 'Wide Grip Lat Pulldown', 'verticalPull', ['lats'], {
+    secondary: ['upperBack', 'biceps'],
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    d: 1,
+    met: 4.5,
+    fam: 'pulldown',
+  }),
+  e('cb-neutral-grip-lat-pulldown', 'Neutral Grip Lat Pulldown', 'verticalPull', ['lats'], {
+    secondary: ['biceps', 'upperBack'],
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    d: 1,
+    met: 4.5,
+    fam: 'pulldown',
+    al: ['Close Grip Lat Pulldown'],
+  }),
 ];
 
 // ---- Carry -----------------------------------------------------------------
@@ -1517,6 +1670,7 @@ const CARRY: Exercise[] = [
     d: 1,
     met: 6,
     fam: 'carry',
+    al: ["Farmer's Carry", "Farmer's Walk"],
     cues: 'Tall posture, shoulders packed, short quick steps.',
   }),
   e('db-suitcase-carry', 'Suitcase Carry', 'carry', ['obliques', 'forearms'], {
@@ -1670,6 +1824,7 @@ const CORE_FLEXION: Exercise[] = [
     met: 4.5,
     js: ['shoulder'],
     fam: 'leg-raise',
+    al: ['Hanging Knee to Chest', 'Hanging Knee Tuck'],
   }),
   e('bw-hanging-leg-raise', 'Hanging Leg Raise', 'coreFlexion', ['abdominals', 'hipFlexors'], {
     secondary: ['forearms', 'lats'],
@@ -1875,6 +2030,28 @@ const ANTI_EXTENSION: Exercise[] = [
     js: ['shoulder'],
     fam: 'plank',
   }),
+  e('plate-weighted-plank', 'Weighted Plank', 'antiExtension', ['deepCore', 'abdominals'], {
+    secondary: ['frontDelts', 'glutes'],
+    eq: ['plate'],
+    mod: 'stability',
+    m: 'duration',
+    d: 3,
+    met: 4,
+    js: ['shoulder', 'lowerBack'],
+    fam: 'plank',
+    al: ['Plank with Weight'],
+    cues: 'Plate on the upper back, ribs tucked, hips level.',
+  }),
+  e('bw-plank-bird-dog', 'Plank Bird Dog', 'antiExtension', ['deepCore', 'abdominals'], {
+    secondary: ['glutes', 'frontDelts'],
+    mod: 'stability',
+    lat: 'alternating',
+    d: 3,
+    met: 4,
+    js: ['shoulder', 'wrist'],
+    fam: 'plank',
+    al: ['Bird Dog Plank Lift', 'Plank Opposite Arm and Leg Lift'],
+  }),
 ];
 
 // ---- Rotation --------------------------------------------------------------
@@ -1949,6 +2126,7 @@ const ROTATION: Exercise[] = [
     eq: ['dumbbell'],
     m: 'loadedReps',
     lat: 'unilateral',
+    al: ['Dumbbell Woodchopper'],
   }),
   e('db-halo', 'Dumbbell Halo', 'rotation', ['deepCore', 'frontDelts'], {
     secondary: ['triceps', 'upperBack'],
@@ -2005,6 +2183,7 @@ const ROTATION: Exercise[] = [
     m: 'loadedReps',
     lat: 'unilateral',
     met: 4.5,
+    al: ['Cable Woodchopper'],
   }),
   e('bb-landmine-rotation', 'Landmine Rotation', 'rotation', ['obliques', 'deepCore'], {
     secondary: ['frontDelts'],
@@ -2656,6 +2835,7 @@ const LOCOMOTION: Exercise[] = [
     m: 'duration',
     d: 1,
     met: 6.8,
+    al: ['Spin Bike', 'Spinning'],
   }),
   e('bike-interval', 'Stationary Bike Interval', 'locomotion', ['cardiovascular', 'quadriceps'], {
     secondary: ['glutes', 'hamstrings'],
@@ -2877,6 +3057,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['elbow'],
     fam: 'curl',
+    al: ['Dumbbell Hammer Curl'],
   }),
   e('db-incline-curl', 'Incline Dumbbell Curl', 'isolation', ['biceps'], {
     eq: ['dumbbell', 'bench'],
@@ -2895,6 +3076,7 @@ const ISOLATION: Exercise[] = [
     met: 3,
     js: ['elbow'],
     fam: 'curl',
+    al: ['Dumbbell Concentration Curl'],
   }),
   e('db-triceps-kickback', 'Triceps Kickback', 'isolation', ['triceps'], {
     eq: ['dumbbell'],
@@ -2912,6 +3094,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['elbow', 'shoulder'],
     fam: 'triceps-extension',
+    al: ['Overhead Dumbbell Triceps Extension'],
   }),
   e('db-skull-crusher', 'Dumbbell Skull Crusher', 'isolation', ['triceps'], {
     eq: ['dumbbell', 'bench'],
@@ -2929,6 +3112,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['shoulder'],
     fam: 'raise',
+    al: ['Dumbbell Lateral Raise', 'Side Lateral Raise'],
   }),
   e('db-front-raise', 'Front Raise', 'isolation', ['frontDelts'], {
     eq: ['dumbbell'],
@@ -2947,6 +3131,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['shoulder'],
     fam: 'raise',
+    al: ['Dumbbell Rear Delt Fly', 'Reverse Fly'],
   }),
   e('db-chest-fly', 'Dumbbell Chest Fly', 'isolation', ['chest'], {
     secondary: ['frontDelts'],
@@ -2972,6 +3157,7 @@ const ISOLATION: Exercise[] = [
     d: 1,
     met: 2.5,
     js: ['wrist'],
+    al: ['Forearm Wrist Curl', 'Dumbbell Wrist Curl'],
   }),
   e('db-calf-raise', 'Dumbbell Calf Raise', 'isolation', ['calves'], {
     eq: ['dumbbell'],
@@ -3007,6 +3193,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['elbow'],
     fam: 'triceps-extension',
+    al: ['EZ Bar Skull Crusher', 'Lying Triceps Extension'],
   }),
   e('bb-upright-row', 'Upright Row', 'isolation', ['sideDelts', 'upperBack'], {
     secondary: ['biceps'],
@@ -3041,6 +3228,7 @@ const ISOLATION: Exercise[] = [
     met: 3.5,
     js: ['elbow'],
     fam: 'triceps-extension',
+    al: ['Rope Triceps Pushdown', 'Triceps Rope Pushdown', 'Cable Pushdown'],
   }),
   e('cb-biceps-curl', 'Cable Curl', 'isolation', ['biceps'], {
     eq: ['cableMachine'],
@@ -3066,6 +3254,7 @@ const ISOLATION: Exercise[] = [
     mech: 'isolation',
     met: 3.5,
     js: ['shoulder'],
+    al: ['Cable Fly', 'Mid Chest Cable Fly', 'Cable Crossover'],
   }),
   e('cb-glute-kickback', 'Cable Glute Kickback', 'isolation', ['glutes'], {
     eq: ['cableMachine'],
@@ -3090,6 +3279,7 @@ const ISOLATION: Exercise[] = [
     d: 1,
     met: 3.5,
     js: ['knee'],
+    al: ['Lying Hamstring Curl', 'Lying Leg Curl', 'Hamstring Curl'],
   }),
   e('mc-calf-raise', 'Machine Calf Raise', 'isolation', ['calves'], {
     eq: ['weightMachine'],
@@ -3184,6 +3374,7 @@ const ISOLATION: Exercise[] = [
     d: 1,
     met: 2.5,
     js: ['shoulder'],
+    al: ['External Shoulder Rotation'],
   }),
   e('trx-biceps-curl', 'Suspension Trainer Biceps Curl', 'isolation', ['biceps'], {
     secondary: ['deepCore'],
@@ -3207,6 +3398,113 @@ const ISOLATION: Exercise[] = [
     d: 3,
     met: 3.5,
     js: ['shoulder'],
+  }),
+  e('cb-single-arm-pushdown', 'Single Arm Triceps Pushdown', 'isolation', ['triceps'], {
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    lat: 'unilateral',
+    d: 1,
+    met: 3.5,
+    js: ['elbow'],
+    fam: 'triceps-extension',
+    al: ['Single Arm Cable Pushdown'],
+  }),
+  e('cb-overhead-triceps-extension', 'Cable Overhead Triceps Extension', 'isolation', ['triceps'], {
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    met: 3.5,
+    js: ['elbow', 'shoulder'],
+    fam: 'triceps-extension',
+    al: ['Overhead Cable Triceps Extension', 'Overhead Rope Extension'],
+  }),
+  e('bb-ez-bar-curl', 'EZ Bar Curl', 'isolation', ['biceps'], {
+    secondary: ['forearms'],
+    eq: ['barbell'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    d: 1,
+    met: 3.5,
+    js: ['elbow'],
+    fam: 'curl',
+    al: ['EZ Curl', 'EZ Bar Biceps Curl'],
+  }),
+  e('cb-bayesian-curl', 'Bayesian Cable Curl', 'isolation', ['biceps'], {
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    lat: 'unilateral',
+    met: 3.5,
+    js: ['elbow', 'shoulder'],
+    fam: 'curl',
+    al: ['Bayesian Curl', 'Behind the Body Cable Curl'],
+  }),
+  e('bb-preacher-curl', 'Preacher Curl', 'isolation', ['biceps'], {
+    secondary: ['forearms'],
+    eq: ['barbell', 'bench'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    met: 3.5,
+    js: ['elbow'],
+    fam: 'curl',
+    al: ['EZ Bar Preacher Curl', 'Barbell Preacher Curl'],
+  }),
+  e('cb-preacher-curl', 'Cable Preacher Curl', 'isolation', ['biceps'], {
+    eq: ['cableMachine', 'bench'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    met: 3.5,
+    js: ['elbow'],
+    fam: 'curl',
+  }),
+  e('db-incline-fly', 'Incline Dumbbell Fly', 'isolation', ['chest'], {
+    secondary: ['frontDelts'],
+    eq: ['dumbbell', 'bench'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    met: 3.5,
+    js: ['shoulder'],
+    al: ['Incline Dumbbell Chest Fly'],
+  }),
+  e('cb-rear-delt-fly', 'Cable Rear Delt Fly', 'isolation', ['rearDelts'], {
+    secondary: ['upperBack'],
+    eq: ['cableMachine'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    met: 3.5,
+    js: ['shoulder'],
+    fam: 'raise',
+    al: ['Cable Reverse Fly'],
+  }),
+  e('bb-shrug', 'Barbell Shrug', 'isolation', ['upperBack'], {
+    secondary: ['forearms'],
+    eq: ['barbell'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    d: 1,
+    met: 3.5,
+    js: ['neck'],
+    al: ['Trap Bar Shrug', 'Smith Machine Shrug', 'Smith Shrug'],
+  }),
+  e('mc-seated-calf-raise', 'Seated Calf Raise', 'isolation', ['calves'], {
+    eq: ['weightMachine'],
+    m: 'loadedReps',
+    mech: 'isolation',
+    d: 1,
+    met: 3.5,
+    js: ['ankle'],
+    fam: 'calf-raise',
+  }),
+  e('band-internal-rotation', 'Band Internal Rotation', 'isolation', ['frontDelts'], {
+    secondary: ['chest'],
+    eq: ['resistanceBand'],
+    mech: 'isolation',
+    lat: 'unilateral',
+    d: 1,
+    met: 2.5,
+    js: ['shoulder'],
+    al: ['Internal Shoulder Rotation'],
   }),
 ];
 
@@ -3370,6 +3668,7 @@ const MOBILITY: Exercise[] = [
     d: 1,
     met: 2.5,
     js: ['shoulder'],
+    al: ['Shoulder Pass Through', 'Band Pass Through'],
   }),
   e('mob-band-pull-apart', 'Band Pull Apart Warm-up', 'mobility', ['rearDelts', 'upperBack'], {
     eq: ['resistanceBand'],
@@ -3414,6 +3713,22 @@ const MOBILITY: Exercise[] = [
     m: 'duration',
     d: 1,
     met: 2.3,
+  }),
+  e('mob-low-lunge-arch', 'Low Lunge Arch', 'mobility', ['hipFlexors', 'quadriceps'], {
+    secondary: ['abdominals', 'upperBack'],
+    mod: 'mobility',
+    lat: 'alternating',
+    d: 1,
+    met: 2.5,
+    js: ['knee'],
+    al: ['Low Lunge Backbend', 'Crescent Lunge Arch'],
+  }),
+  e('mob-yoga-flow', 'Yoga Flow', 'mobility', ['fullBody'], {
+    mod: 'mobility',
+    m: 'duration',
+    d: 1,
+    met: 2.5,
+    al: ['Yoga', 'Gentle Yoga', 'Yoga Sequence'],
   }),
 ];
 

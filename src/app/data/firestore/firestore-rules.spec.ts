@@ -30,7 +30,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CrateService } from '../../application/crate-service';
 import { SequentialIdGenerator } from '../../domain/core/ids';
 import { sharedExercisesOf, sharedExerciseToJson } from '../../domain/models/crate-exercise';
-import { routineFromJson, routineToJson } from '../../domain/models/routine';
 import { categoryWeights, DEFAULT_RULES, rulesToJson } from '../../domain/models/scoring';
 import { seasonFromJson } from '../../domain/models/season';
 import { RoundRobinScheduler } from '../../domain/services/round-robin-scheduler';
@@ -44,8 +43,6 @@ import {
 import {
   COLLECTIONS,
   FirestoreCrateRepository,
-  FirestoreRoutineRepository,
-  FirestoreWeekPlanRepository,
   FirestoreSeasonRepository,
   FirestoreWorkoutLogRepository,
 } from './firestore-repositories';
@@ -293,11 +290,6 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
       setDoc(sharedRef(client('b'), 'l3'), { ...submitted('b', 'l3'), status: 'inProgress' }),
     ).rejects.toThrow();
     await expect(setDoc(sharedRef(client('c'), 'l4'), submitted('c', 'l4'))).rejects.toThrow();
-    // A session's plan stays private.
-    const planned = submitted('b', 'l5');
-    await expect(
-      setDoc(sharedRef(client('b'), 'l5'), { ...planned, plan: planned['entries'] }),
-    ).rejects.toThrow();
   });
 
   it('a Peach deletes their own workouts and their Crate copies, nobody else’s', async () => {
@@ -313,36 +305,6 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     expect(await repo.getById('l1')).toBeNull();
     expect((await getDoc(sharedRef(client('a')))).exists()).toBe(false);
     await expect(getDoc(doc(client(null), COLLECTIONS.workoutLogs, 'l1'))).rejects.toThrow();
-  });
-
-  it('a Peach’s routines are theirs alone', async () => {
-    const routine = (peachId: string, id = 'r1') =>
-      routineToJson({
-        id,
-        peachId,
-        name: 'Leg day',
-        exercises: [exerciseLogEntry({ exerciseId: 'bb-back-squat', sets: [setLog({ reps: 5 })] })],
-        updatedAt: now,
-      });
-    const mine = new FirestoreRoutineRepository(client('b'));
-    await mine.save(routineFromJson(routine('b')));
-    expect((await mine.forPeach('b')).map((r) => r.name)).toEqual(['Leg day']);
-    await mine.save(routineFromJson({ ...routine('b'), name: 'Legs' }));
-    expect((await mine.getById('r1'))?.name).toBe('Legs');
-
-    // Nobody else reads, changes, takes over or deletes it.
-    const ref = (db: Firestore, id = 'r1') => doc(db, COLLECTIONS.routines, id);
-    await expect(getDoc(ref(client('a')))).rejects.toThrow();
-    await expect(new FirestoreRoutineRepository(client('a')).forPeach('b')).rejects.toThrow();
-    await expect(setDoc(ref(client('a')), routine('a'))).rejects.toThrow();
-    await expect(setDoc(ref(client('b')), routine('a'))).rejects.toThrow();
-    await expect(deleteDoc(ref(client('a')))).rejects.toThrow();
-    // Nor saves one in someone else's name, or under another id.
-    await expect(setDoc(ref(client('a'), 'r2'), routine('b', 'r2'))).rejects.toThrow();
-    await expect(setDoc(ref(client('b'), 'r3'), routine('b', 'r4'))).rejects.toThrow();
-
-    await mine.delete('r1');
-    expect(await mine.forPeach('b')).toEqual([]);
   });
 
   it('members vote with their own ballot only', async () => {
@@ -429,75 +391,35 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     await expect(deleteDoc(ref(client('a')))).rejects.toThrow();
   });
 
-  it('commitments are open to the Crate, written by their Peach until they lock', async () => {
-    const hour = 3_600_000;
-    const commitment = (peachId: string, locksAt: number, points = 120) => ({
+  it('commitments left from planned weeks can be read, and nothing else', async () => {
+    const commitment = (peachId: string) => ({
       seasonId: 's1',
       roundId: 'r1',
       peachId,
-      points,
-      locksAt,
+      points: 120,
+      locksAt: Date.now() + 48 * 3_600_000,
       updatedAt: now.toISOString(),
     });
-    const ref = (db: Firestore, peachId: string, roundId = 'r1') =>
-      doc(db, COLLECTIONS.seasons, 's1', COLLECTIONS.commitments, `${roundId}_${peachId}`);
-    const future = Date.now() + 48 * hour;
+    const ref = (db: Firestore, peachId: string) =>
+      doc(db, COLLECTIONS.seasons, 's1', COLLECTIONS.legacyCommitments, `r1_${peachId}`);
     await seed(async (db) => {
       await setDoc(doc(db, COLLECTIONS.seasons, 's1'), { id: 's1', crateId: 'c1' });
-      await setDoc(ref(db, 'a', 'r0'), { ...commitment('a', Date.now() - hour), roundId: 'r0' });
+      await setDoc(ref(db, 'b'), commitment('b'));
     });
-
-    // b commits and raises it for next week; a sees it as it changes.
-    await setDoc(ref(client('b'), 'b'), commitment('b', future));
-    await setDoc(ref(client('b'), 'b'), commitment('b', future, 260));
-    expect((await getDoc(ref(client('a'), 'b'))).data()?.['points']).toBe(260);
-    // Outsiders don't.
+    expect((await getDoc(ref(client('a'), 'b'))).data()?.['points']).toBe(120);
     await expect(getDoc(ref(client('c'), 'b'))).rejects.toThrow();
-    // A locked one can't change.
-    await expect(
-      setDoc(ref(client('a'), 'a', 'r0'), {
-        ...commitment('a', Date.now() - hour, 0),
-        roundId: 'r0',
-      }),
-    ).rejects.toThrow();
-
-    // Nobody commits for someone else, past the lock, moves the lock,
-    // locks it more than a week away, or commits below zero.
-    await expect(setDoc(ref(client('a'), 'b'), commitment('b', future))).rejects.toThrow();
-    await expect(
-      setDoc(ref(client('a'), 'a'), commitment('a', Date.now() - hour)),
-    ).rejects.toThrow();
-    await expect(setDoc(ref(client('b'), 'b'), commitment('b', future + hour))).rejects.toThrow();
-    await expect(
-      setDoc(ref(client('a'), 'a'), commitment('a', Date.now() + 9 * 24 * hour)),
-    ).rejects.toThrow();
-    await expect(setDoc(ref(client('a'), 'a'), commitment('a', future, -5))).rejects.toThrow();
-    await expect(setDoc(ref(client('c'), 'c'), commitment('c', future))).rejects.toThrow();
+    // Nobody makes one, changes one, or takes one out of a Season under way.
+    await expect(setDoc(ref(client('a'), 'a'), commitment('a'))).rejects.toThrow();
+    await expect(updateDoc(ref(client('b'), 'b'), { points: 0 })).rejects.toThrow();
+    await expect(deleteDoc(ref(client('b'), 'b'))).rejects.toThrow();
   });
 
-  it('a Peach’s week plans are theirs alone', async () => {
-    const plan = (peachId: string, weekStart = '2026-10-12') => ({
-      peachId,
-      weekStart,
-      workouts: [],
-      updatedAt: now.toISOString(),
-    });
-    const ref = (db: Firestore, key: string) => doc(db, COLLECTIONS.weekPlans, key);
-    const mine = new FirestoreWeekPlanRepository(client('b'));
-    await setDoc(ref(client('b'), 'b_2026-10-12'), plan('b'));
-    expect(await mine.forPeach('b')).toHaveLength(1);
-    // A week with no plan reads as missing, not as a refusal.
-    expect((await getDoc(ref(client('a'), 'b_2026-10-19'))).exists()).toBe(false);
-
-    // Nobody else reads or changes it, or saves one in another's name or key.
-    await expect(getDoc(ref(client('a'), 'b_2026-10-12'))).rejects.toThrow();
-    await expect(new FirestoreWeekPlanRepository(client('a')).forPeach('b')).rejects.toThrow();
-    await expect(setDoc(ref(client('a'), 'b_2026-10-12'), plan('a'))).rejects.toThrow();
-    await expect(
-      setDoc(ref(client('a'), 'b_2026-10-19'), plan('b', '2026-10-19')),
-    ).rejects.toThrow();
-    await expect(setDoc(ref(client('a'), 'a_2026-10-19'), plan('a'))).rejects.toThrow();
-    await expect(deleteDoc(ref(client('b'), 'b_2026-10-12'))).rejects.toThrow();
+  it('week plans and routines are gone: nobody reads or writes them', async () => {
+    for (const name of ['weekPlans', 'routines']) {
+      const ref = doc(client('b'), name, 'b_2026-10-12');
+      await expect(getDoc(ref)).rejects.toThrow();
+      await expect(setDoc(ref, { peachId: 'b', id: 'b_2026-10-12' })).rejects.toThrow();
+    }
   });
 
   it('the owner deletes a Crate with everything under it; nobody else can', async () => {
@@ -511,7 +433,7 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
       (db: Firestore) => under(db, COLLECTIONS.disputes, 'd1'),
       (db: Firestore) => season(db, COLLECTIONS.rounds, 'r1'),
       (db: Firestore) => season(db, COLLECTIONS.matchups, 'm1'),
-      (db: Firestore) => season(db, COLLECTIONS.commitments, 'r1_b'),
+      (db: Firestore) => season(db, COLLECTIONS.legacyCommitments, 'r1_b'),
       (db: Firestore) => under(db, COLLECTIONS.memberships, 'b'),
       (db: Firestore) => season(db),
       (db: Firestore) => under(db),
@@ -569,7 +491,7 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
     const under = [
       (db: Firestore) => season(db, COLLECTIONS.rounds, 'r1'),
       (db: Firestore) => season(db, COLLECTIONS.matchups, 'm1'),
-      (db: Firestore) => season(db, COLLECTIONS.commitments, 'r1_b'),
+      (db: Firestore) => season(db, COLLECTIONS.legacyCommitments, 'r1_b'),
       (db: Firestore) => season(db),
     ];
     await seed(async (db) => {
@@ -657,6 +579,30 @@ describe.skipIf(!EMULATOR_HOST)('firestore.rules (emulator)', () => {
         ...season,
         rules: rulesToJson({ ...DEFAULT_RULES, weights: categoryWeights({ ride: 100 }) }),
       }),
+    ).rejects.toThrow();
+  });
+
+  it('a Season from when plans scored keeps playing, its plan rules dropped', async () => {
+    const season = {
+      id: 's1',
+      crateId: 'c1',
+      name: 'S',
+      startWeek: '2026-10-12',
+      weeks: 2,
+      participantIds: ['a', 'b'],
+      rules: { ...rulesToJson(DEFAULT_RULES), plan: { bonus: 25, penalty: 50 } },
+      status: 'scheduled',
+      createdAt: now.toISOString(),
+    };
+    await seed((db) => setDoc(doc(db, COLLECTIONS.seasons, 's1'), season));
+    // The app saves it without the plan rules; the weights still can't change.
+    const repo = new FirestoreSeasonRepository(client('b'));
+    const read = (await repo.getById('s1'))!;
+    expect(read.rules).toEqual(DEFAULT_RULES);
+    await repo.save({ ...read, status: 'active' });
+    expect((await repo.getById('s1'))?.status).toBe('active');
+    await expect(
+      repo.save({ ...read, rules: { weights: categoryWeights({ ride: 100 }) } }),
     ).rejects.toThrow();
   });
 });

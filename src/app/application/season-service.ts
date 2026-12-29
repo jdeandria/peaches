@@ -3,7 +3,6 @@ import { LocalDate, weekday } from '../domain/core/local-date';
 import { activeBots } from '../domain/models/bot';
 import { canManage, Crate, isActiveMembership } from '../domain/models/crate';
 import { withoutStruck } from '../domain/models/dispute';
-import { WeekScore } from '../domain/models/commitment';
 import {
   isSeasonOpen,
   Matchup,
@@ -14,6 +13,7 @@ import {
   Season,
 } from '../domain/models/season';
 import { Standing } from '../domain/models/score';
+import { LogScore } from '../domain/models/scoring';
 import { WorkoutLog } from '../domain/models/workout-log';
 import { CrateRepository, SeasonRepository, WorkoutLogRepository } from '../domain/repositories';
 import { RoundRobinScheduler } from '../domain/services/round-robin-scheduler';
@@ -22,7 +22,6 @@ import { ScoringService } from '../domain/services/scoring-service';
 import { StandingsCalculator } from '../domain/services/standings-calculator';
 import { DisputeService, DisputeView } from './dispute-service';
 import { DomainError } from './errors';
-import { PlanService } from './plan-service';
 import { roundContext, RoundContext } from './round-context';
 import { VotingService } from './voting-service';
 
@@ -31,7 +30,6 @@ export interface SeasonServiceDeps {
   readonly crates: CrateRepository;
   readonly logs: WorkoutLogRepository;
   readonly voting: VotingService;
-  readonly plans: PlanService;
   readonly disputes: DisputeService;
   readonly ids: IdGenerator;
   readonly windows: RoundWindowService;
@@ -44,9 +42,7 @@ export interface MatchupSide {
   readonly peachId: string;
   /** The logs that count, as the Crate scores them (struck numbers removed). */
   readonly logs: readonly WorkoutLog[];
-  /** The points their plan committed them to; zero without one. */
-  readonly committed: number;
-  readonly score: WeekScore;
+  readonly score: LogScore;
 }
 
 /** A matchup with everything needed to show its live score. */
@@ -74,7 +70,7 @@ interface WeekState {
 /**
  * Season lifecycle: scheduling a week-by-week round robin, opening each
  * week, closing it (scoring every matchup from the logs its two Peaches
- * shared with the Crate that week and their plans) and standings.
+ * shared with the Crate that week) and standings.
  */
 export class SeasonService {
   private readonly scoring: ScoringService;
@@ -132,7 +128,7 @@ export class SeasonService {
    * scores stay as they were scheduled.
    *
    * Weeks already on the schedule keep their matchups unless the start moves:
-   * then every week is scheduled afresh, so plans commit to the new dates.
+   * then every week is scheduled afresh.
    */
   async updateSeason(args: {
     seasonId: string;
@@ -190,7 +186,7 @@ export class SeasonService {
   }
 
   /**
-   * Deletes a Season with its schedule, results and commitments, for the
+   * Deletes a Season with its schedule and results, for the
    * Crate's owner. It can't be undone; everyone keeps their workouts.
    */
   async deleteSeason(seasonId: string, peachId: string): Promise<void> {
@@ -270,8 +266,8 @@ export class SeasonService {
 
   /**
    * Scores every matchup in the week from the logs its Peaches shared with
-   * the Crate (less anything the Crate struck) and their plans, using the
-   * Season's frozen rules, and closes the round. Completes the Season when
+   * the Crate (less anything the Crate struck), using the Season's frozen
+   * rules, and closes the round. Completes the Season when
    * its last round closes.
    */
   async closeRound(roundId: string): Promise<Round> {
@@ -280,7 +276,7 @@ export class SeasonService {
     const { round, season } = context;
     const week = await this.week(context);
     for (const matchup of await seasons.matchupsInRound(round.id)) {
-      const { home, away } = await this.sides(context, week, matchup);
+      const { home, away } = this.sides(context, week, matchup);
       await seasons.saveMatchup({
         ...matchup,
         status: 'complete',
@@ -307,9 +303,8 @@ export class SeasonService {
   }
 
   /**
-   * Both sides of a matchup with the logs that count so far, their commitments
-   * and their points, scored with the Season's rules. Null if the matchup is
-   * gone.
+   * Both sides of a matchup with the logs that count so far and their
+   * points, scored with the Season's rules. Null if the matchup is gone.
    */
   async board(matchupId: string): Promise<MatchupBoard | null> {
     const matchup = await this.deps.seasons.getMatchup(matchupId);
@@ -319,7 +314,7 @@ export class SeasonService {
     const players = new Set(matchupPeachIds(matchup));
     return {
       ...context,
-      ...(await this.sides(context, week, matchup)),
+      ...this.sides(context, week, matchup),
       matchup,
       window: week.window,
       disputes: week.disputes.filter((d) => players.has(d.dispute.peachId)),
@@ -347,11 +342,7 @@ export class SeasonService {
     }
   }
 
-  /**
-   * {@link syncSeason} for every open Season in every Crate `peachId`
-   * belongs to, then their commitments (a Season scheduled after they
-   * planned picks the plan up here).
-   */
+  /** {@link syncSeason} for every open Season in every Crate `peachId` belongs to. */
   async syncPeach(peachId: string, now: Date): Promise<void> {
     const { seasons, crates } = this.deps;
     for (const membership of await crates.membershipsFor(peachId)) {
@@ -360,7 +351,6 @@ export class SeasonService {
         if (isSeasonOpen(season)) await this.syncSeason(season.id, now);
       }
     }
-    await this.deps.plans.syncCommitments(peachId, now);
   }
 
   async standings(seasonId: string): Promise<Standing[]> {
@@ -391,28 +381,22 @@ export class SeasonService {
   }
 
   /**
-   * Both sides of a matchup's week: each Peach's logs and commitment, scored
-   * with the Season's rules. A Peach who logged nothing scores zero; a bye
-   * has no away side.
+   * Both sides of a matchup's week: each Peach's logs, scored with the
+   * Season's rules. A Peach who logged nothing scores zero; a bye has no
+   * away side.
    */
-  private async sides(
-    { round, season }: RoundContext,
+  private sides(
+    { season }: RoundContext,
     week: WeekState,
     matchup: Matchup,
-  ): Promise<{ home: MatchupSide; away: MatchupSide | null }> {
-    const side = async (peachId: string) => ({
-      peachId,
-      logs: week.logs.filter((l) => l.peachId === peachId),
-      committed: await this.deps.plans.committed(season.id, round.id, peachId),
-    });
-    const [home, away] = await Promise.all([
-      side(matchup.homePeachId),
-      matchup.awayPeachId === null ? null : side(matchup.awayPeachId),
-    ]);
-    const scores = this.scoring.scoreMatchup(home, away, season.rules);
+  ): { home: MatchupSide; away: MatchupSide | null } {
+    const logsOf = (peachId: string) => week.logs.filter((l) => l.peachId === peachId);
+    const home = logsOf(matchup.homePeachId);
+    const away = matchup.awayPeachId === null ? null : logsOf(matchup.awayPeachId);
+    const scores = this.scoring.scoreMatchup(home, away, season.rules.weights);
     return {
-      home: { ...home, score: scores.home },
-      away: away && { ...away, score: scores.away! },
+      home: { peachId: matchup.homePeachId, logs: home, score: scores.home },
+      away: away && { peachId: matchup.awayPeachId!, logs: away, score: scores.away! },
     };
   }
 }

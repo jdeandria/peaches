@@ -5,7 +5,7 @@ import { SetLog } from '../../../domain/models/workout-log';
 import { parseNumber } from '../../expressive/dial';
 import { Fmt } from '../../format';
 
-/** One set as dialled in, in display units; 0 means not entered. */
+/** One set as entered, in display units; 0 means not entered. */
 export interface SetDraft {
   /** Reps (reps track) or seconds (time track). */
   readonly value: number;
@@ -17,26 +17,11 @@ export interface SetDraft {
   readonly minutes: number;
 }
 
-/** One dial for a set. */
-export interface DialSpec {
-  readonly key: string;
-  /** Accessible name. */
-  readonly label: string;
-  /** Caption above the dial, and read after its value. */
-  readonly unit: string;
-  readonly step: number;
-  readonly max: number;
-  readonly format: (v: number) => string;
-  readonly parse: (text: string) => number | null;
-  readonly value: number;
-  /** Where a reference set (last time's, or the target) sits on this dial. */
-  readonly ghost: number | null;
-  readonly change: (v: number) => void;
-}
-
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const plain = (v: number) => String(round2(v));
 const twoDigits = (v: number) => String(v).padStart(2, '0');
+/** Seconds as "0:45" or "1:30". */
+const clockSeconds = (v: number) => `${Math.floor(v / 60)}:${twoDigits(Math.round(v) % 60)}`;
 /** Minutes as "34" or "34:03". */
 const clockMinutes = (v: number) => {
   const seconds = Math.round(v * 60);
@@ -47,16 +32,22 @@ const parseMinutes = (text: string) => {
   const m = /^(\d+):([0-5]?\d)$/.exec(text.trim());
   return m ? round2(Number(m[1]) + Number(m[2]) / 60) : parseNumber(text);
 };
-
-/** One number of a planned set, set with − and + (see `Stepper`). */
-export interface StepperSpec {
-  readonly key: keyof SetDraft;
+/** One number of a set, on a dial (see `Dial`). */
+export interface DialSpec {
+  readonly key: string;
+  /** Accessible name: "Reps", "Weight in kg". */
   readonly label: string;
-  readonly value: number;
+  /** Caption above the dial, and read after its value. */
+  readonly unit: string;
   readonly step: number;
-  readonly min: number;
   readonly max: number;
   readonly format: (v: number) => string;
+  readonly parse: (text: string) => number | null;
+  readonly value: number;
+  /** Where a reference set (last time's) sits on this dial. */
+  readonly ghost: number | null;
+  /** What turning it to `v` changes in the set as it stands (`now`). */
+  readonly patch: (v: number, now: SetDraft) => Partial<SetDraft>;
 }
 
 /**
@@ -140,92 +131,34 @@ export class SetFormat {
         if (s.distance > 0) return `${this.formatDistance(s.distance)} ${this.distanceUnit}`;
         return s.minutes > 0 ? `${clockMinutes(s.minutes)} min` : '–';
       case 'time':
-        return `${Math.floor(s.value / 60)}:${twoDigits(s.value % 60)}`;
+        return clockSeconds(s.value);
       default:
         if (!this.weighted) return `${s.value} reps`;
         return s.load > 0 ? `${s.value} × ${this.formatWeight(s.load)}` : `${s.value} reps`;
     }
   }
 
-  /** Like `summary`, with the weight's unit: "8 × 60 kg". */
+  /** A set in full: "8 × 60 kg", "12 reps", "1:30", "5 km in 25 min". */
   describe(s: SetDraft): string {
+    if (this.track === 'distance' && s.distance > 0 && s.minutes > 0) {
+      return `${this.summary(s)} in ${clockMinutes(s.minutes)} min`;
+    }
     const unit = this.weighted && s.load > 0 ? ` ${this.weightUnit}` : '';
     return `${this.summary(s)}${unit}`;
   }
 
-  /**
-   * A planned set's numbers as steppers, for planning: reps and weight,
-   * a hold's time, or distance and time. Coarser steps than the dials:
-   * planning is ballpark, the dials get it exact when it's done.
-   */
-  steppers(s: SetDraft): StepperSpec[] {
-    switch (this.track) {
-      case 'distance':
-        return [
-          {
-            key: 'distance',
-            label: 'Distance',
-            value: s.distance,
-            step: this.inMetres ? 100 : 0.5,
-            min: 0,
-            max: this.inMetres ? 99999 : 999,
-            format: (v) => (v > 0 ? `${this.formatDistance(v)} ${this.distanceUnit}` : '–'),
-          },
-          {
-            key: 'minutes',
-            label: 'Time',
-            value: s.minutes,
-            step: 1,
-            min: 0,
-            max: 9999,
-            format: (v) => (v > 0 ? `${clockMinutes(v)} min` : '–'),
-          },
-        ];
-      case 'time':
-        return [
-          {
-            key: 'value',
-            label: 'Time',
-            value: s.value,
-            step: 5,
-            min: 5,
-            max: 10_000,
-            format: (v) => `${Math.floor(v / 60)}:${twoDigits(v % 60)}`,
-          },
-        ];
-      default: {
-        const reps: StepperSpec = {
-          key: 'value',
-          label: 'Reps',
-          value: s.value,
-          step: 1,
-          min: 1,
-          max: 999,
-          format: String,
-        };
-        if (!this.weighted) return [reps];
-        return [
-          reps,
-          {
-            key: 'load',
-            label: 'Weight',
-            value: s.load,
-            step: WeightUnits.step(this.units),
-            min: 0,
-            max: 9999,
-            format: (v) => (v > 0 ? `${this.formatWeight(v)} ${this.weightUnit}` : '–'),
-          },
-        ];
-      }
-    }
+  /** {@link describe} for a stored set. */
+  describeSet(set: SetLog): string {
+    return this.describe(this.draft(set));
   }
 
-  /** The dials for a set; `change` gets what a turn changed. */
-  dials(
-    s: SetDraft,
-    ghost: SetDraft | null,
-    change: (patch: Partial<SetDraft>) => void,
-  ): DialSpec[] {
+  /**
+   * A set's numbers as dials: reps and weight, minutes and seconds, or
+   * distance and time. `ghost` (last time's set) is marked on each. A step
+   * is the jump people make between sets (a rep, a plate, five seconds);
+   * anything else is typed.
+   */
+  dials(s: SetDraft, ghost: SetDraft | null = null): DialSpec[] {
     switch (this.track) {
       case 'distance':
         return [
@@ -239,7 +172,7 @@ export class SetFormat {
             parse: parseNumber,
             value: s.distance,
             ghost: ghost?.distance || null,
-            change: (v) => change({ distance: v }),
+            patch: (v) => ({ distance: v }),
           },
           {
             key: 'minutes',
@@ -251,7 +184,7 @@ export class SetFormat {
             parse: parseMinutes,
             value: s.minutes,
             ghost: ghost?.minutes || null,
-            change: (v) => change({ minutes: v }),
+            patch: (v) => ({ minutes: v }),
           },
         ];
       case 'time':
@@ -261,12 +194,12 @@ export class SetFormat {
             label: 'Minutes',
             unit: 'min',
             step: 1,
-            max: 166,
+            max: 360,
             format: String,
             parse: parseNumber,
             value: Math.floor(s.value / 60),
             ghost: ghost ? Math.floor(ghost.value / 60) : null,
-            change: (v) => change({ value: Math.round(v) * 60 + (s.value % 60) }),
+            patch: (v, now) => ({ value: Math.round(v) * 60 + (now.value % 60) }),
           },
           {
             key: 'sec',
@@ -278,7 +211,7 @@ export class SetFormat {
             parse: parseNumber,
             value: s.value % 60,
             ghost: ghost ? ghost.value % 60 : null,
-            change: (v) => change({ value: Math.floor(s.value / 60) * 60 + Math.round(v) }),
+            patch: (v, now) => ({ value: Math.floor(now.value / 60) * 60 + Math.round(v) }),
           },
         ];
       default: {
@@ -292,7 +225,7 @@ export class SetFormat {
           parse: parseNumber,
           value: s.value,
           ghost: ghost?.value ?? null,
-          change: (v) => change({ value: Math.round(v) }),
+          patch: (v) => ({ value: Math.round(v) }),
         };
         if (!this.weighted) return [reps];
         return [
@@ -307,7 +240,7 @@ export class SetFormat {
             parse: parseNumber,
             value: s.load,
             ghost: ghost?.load || null,
-            change: (v) => change({ load: v }),
+            patch: (v) => ({ load: v }),
           },
         ];
       }

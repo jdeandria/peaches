@@ -363,6 +363,11 @@ export class Dial {
   readonly unit = input('');
   /** Last time's value: a dot on the rim marks it. */
   readonly ghost = input<number | null>(null);
+  /**
+   * Whether the mouse wheel turns it. Turn it off in a page that scrolls,
+   * where a wheel passing over would change the number instead.
+   */
+  readonly wheel = input(true);
 
   readonly valueChange = output<number>();
 
@@ -576,7 +581,7 @@ export class Dial {
   }
 
   private onWheel(e: WheelEvent): void {
-    if (this.editing()) return;
+    if (this.editing() || !this.wheel()) return;
     e.preventDefault();
     this.wheelPx += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
     const steps = Math.trunc(this.wheelPx / WHEEL_PX);

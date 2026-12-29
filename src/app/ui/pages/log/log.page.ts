@@ -2,69 +2,42 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   inject,
   input,
   signal,
 } from '@angular/core';
-import { Location } from '@angular/common';
 import { Router } from '@angular/router';
 import { MatButton, MatIconButton } from '@angular/material/button';
-import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatDialog } from '@angular/material/dialog';
 import { MatTooltip } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 
 import { localDateOfLocal } from '../../../domain/core/local-date';
-import { LoggableExercise } from '../../../domain/exercises/loggable';
 import { CategoryWeights, SCORING_CATEGORIES } from '../../../domain/models/scoring';
-import {
-  elapsedSeconds,
-  entryFor,
-  ExerciseLogEntry,
-  hasStarted,
-  isSubmitted,
-  loggableFromEntry,
-  plannedFor,
-  planProgress,
-  WorkoutLog,
-} from '../../../domain/models/workout-log';
-import { lastEntry } from '../../../domain/services/last-entry';
+import { isSubmitted, WorkoutLog } from '../../../domain/models/workout-log';
 import { MetricExtractor } from '../../../domain/services/metric-extractor';
 import { AppState } from '../../../state/app-state';
 import { LoadingIndicator } from '../../expressive/loading-indicator';
 import { Fmt } from '../../format';
-import { confirmDialog } from '../../layout/confirm-dialog';
 import { EmptyState } from '../../layout/empty-state';
-import { ListCard } from '../../layout/list-card';
 import { Page } from '../../layout/page';
 import { Section } from '../../layout/section';
 import { Stagger } from '../../layout/stagger';
-import { SwipeRow } from '../../layout/swipe-row';
-import { DisputeCard } from '../workout/dispute-card';
 import { StatTile, StatTiles } from '../../layout/stat-tiles';
-import { crateExercisesFor, openExercisePicker, recentEntries } from './exercise-picker-sheet';
+import { DisputeCard } from '../workout/dispute-card';
 import { LogDetailsData, LogDetailsDialog, LogDetailsResult } from './log-details-dialog';
-import { SessionRunner } from './session-runner';
-import { openSetLogger } from './set-logger-sheet';
-
-/** How often the clock ticks while a workout is on. */
-const CLOCK_MS = 1000;
-
-interface EntryView {
-  readonly entry: ExerciseLogEntry;
-  readonly summary: string;
-}
+import { LogEditor } from './log-editor';
+import { WorkoutTimeline } from './workout-timeline';
 
 /**
- * The workout launched from the plan, done in a full-screen runner that
- * takes you through the sets one at a time; the clock starts then and
- * runs only while the page is open. Back to plan returns to the Plan,
- * which shows how far along it is; Finish shares it with your Crates and
- * goes back there too. With nothing launched it says so: every workout
- * starts from the plan. With an id it shows one of your logs, which you
- * can keep editing (exercises, when it happened, how long it took).
+ * One of your workouts: what it added up to, what it's worth in each
+ * Crate, and its timeline. It stays yours to correct: tap a set to
+ * change it, swipe one away, add a set or an exercise, or fix when it
+ * happened and how long it took. Every change is shared again at once.
+ *
+ * One left unfinished from before workouts were logged by the day is
+ * settled on the Workout tab, so its id leads there.
  */
 @Component({
   selector: 'pch-log-page',
@@ -72,76 +45,41 @@ interface EntryView {
   imports: [
     DisputeCard,
     EmptyState,
-    ListCard,
     LoadingIndicator,
     MatButton,
     MatIconButton,
     MatTooltip,
     Page,
     Section,
-    SessionRunner,
     Stagger,
     StatTiles,
-    SwipeRow,
+    WorkoutTimeline,
   ],
   templateUrl: './log.page.html',
   styleUrl: './log.page.scss',
 })
 export class LogPage {
-  /** Route param for a specific log; without it, the draft. */
-  readonly logId = input<string>();
-  /** Query param: `log` while doing the sets (which starts the clock), else planning. */
-  readonly mode = input<string>();
-  /** Query param: the exercise to do first, picked on the Plan. */
-  readonly exercise = input<string>();
+  /** Route param: the workout. */
+  readonly logId = input.required<string>();
 
   private readonly state = inject(AppState);
-  private readonly sheet = inject(MatBottomSheet);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
-  private readonly location = inject(Location);
-  /** Changes to the plan's order, saved one at a time in the order they were made. */
 
   protected readonly busy = signal(false);
+  protected readonly units = this.state.units;
 
   private readonly me = this.state.peachId;
-  private readonly myLogs = this.state.myLogs.value;
-  private readonly draftId = signal<string | null>(null);
-  private readonly id = computed(() => this.logId() ?? this.draftId());
   private readonly live = this.state.watch(
-    () => this.id() ?? undefined,
+    () => this.logId(),
     (id, app) => app.logs.watch(id),
   );
-  protected readonly log = computed<WorkoutLog | null>(() =>
-    this.id() === null ? null : (this.live.value() ?? null),
-  );
-  /** Whether there's a draft to resume: unknown until asked. */
-  private readonly resumed = signal<boolean | null>(null);
-  /** Nothing launched: workouts start from the plan. */
-  protected readonly nothing = computed(() => !this.logId() && this.resumed() === false);
+  protected readonly log = computed<WorkoutLog | null>(() => this.live.value() ?? null);
   protected readonly loading = computed(
-    () =>
-      !this.nothing() &&
-      (this.id() === null || (this.live.value() === undefined && !this.live.error())),
+    () => this.live.value() === undefined && !this.live.error(),
   );
   protected readonly mine = computed(() => this.log()?.peachId === this.me());
-  protected readonly draft = computed(() => {
-    const log = this.log();
-    return log !== null && !isSubmitted(log);
-  });
-  protected readonly started = computed(() => {
-    const log = this.log();
-    return log !== null && hasStarted(log);
-  });
-  /** A workout under way is done in the runner; the Plan shows it otherwise. */
-  protected readonly running = computed(() => this.draft());
-
-  /** Ticks every second while the clock runs. */
-  private readonly tick = signal(this.state.now());
-  protected readonly clock = computed(() => {
-    const log = this.log();
-    return log ? Fmt.clock(elapsedSeconds(log, this.tick())) : '';
-  });
+  protected readonly editor = new LogEditor(this.log);
 
   protected readonly title = computed(() => {
     const log = this.log();
@@ -151,14 +89,6 @@ export class LogPage {
   protected readonly subtitle = computed(() => {
     const log = this.log();
     return log ? `${Fmt.time(log.startedAt)}${log.notes ? ` · ${log.notes}` : ''}` : '';
-  });
-
-  protected readonly entries = computed<EntryView[]>(() => {
-    const units = this.state.units();
-    return (this.log()?.entries ?? []).map((entry) => ({
-      entry,
-      summary: Fmt.entrySummary(entry, units),
-    }));
   });
 
   /** What the log adds up to, per category. */
@@ -177,7 +107,7 @@ export class LogPage {
 
   /** The numbers at a glance: how long it took (once finished), then what it adds up to. */
   protected readonly tiles = computed<StatTile[]>(() => [
-    { value: this.clock(), label: 'Session time' },
+    { value: Fmt.clock(this.log()?.durationSeconds ?? 0), label: 'Session time' },
     ...this.totals().map((t) => ({ value: t.amount, label: t.label })),
   ]);
 
@@ -236,153 +166,18 @@ export class LogPage {
     return this.state.myCrates.value()?.find((c) => c.id === id)?.name ?? 'a Crate';
   }
 
-  /** Exercises crate-mates have logged, with who logged them, for the picker. */
-  private readonly fromCrates = this.state.query(
-    () => this.me() ?? undefined,
-    (me, app) => crateExercisesFor(app, me),
-  );
-
   constructor() {
-    const destroyRef = inject(DestroyRef);
-    const timer = setInterval(() => this.tick.set(this.state.now()), CLOCK_MS);
-    destroyRef.onDestroy(() => clearInterval(timer));
-    if (this.logId()) return;
-
-    // Opening the runner starts the workout (links from Train go straight there).
+    // Never finished: the Workout tab shares it as it stands.
     effect(() => {
       const log = this.log();
-      if (!log || !this.running() || hasStarted(log) || this.starting === log.id) return;
-      this.starting = log.id;
-      void this.state.run((app) => app.loggingService.startSession(log.id, this.state.now()));
+      if (log && this.mine() && !isSubmitted(log)) {
+        void this.router.navigate(['/'], { replaceUrl: true });
+      }
     });
-
-    // The draft's clock runs only while this page is open and visible.
-    void this.resumeDraft();
-    const onVisibility = () =>
-      document.visibilityState === 'visible' ? void this.resumeDraft() : void this.pause();
-    document.addEventListener('visibilitychange', onVisibility);
-    destroyRef.onDestroy(() => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      void this.pause();
-    });
-  }
-
-  /** The draft whose clock is being started, so it's started once. */
-  private starting: string | null = null;
-  private async resumeDraft(): Promise<void> {
-    const me = this.me();
-    if (!me) return;
-    const log = await this.state.run((app) => app.loggingService.resumeDraft(me, this.state.now()));
-    if (log === undefined) return;
-    this.resumed.set(log !== null);
-    if (log) this.draftId.set(log.id);
-  }
-
-  private async pause(): Promise<void> {
-    const log = this.log();
-    if (log && !isSubmitted(log)) {
-      await this.state.run((app) => app.loggingService.pauseTimer(log.id, this.state.now()));
-    }
   }
 
   private pointsIn(log: WorkoutLog, weights: CategoryWeights): number {
     return this.state.app.scoring.scoreLog(log, weights).total;
-  }
-
-  /** Picks an exercise and plans it (or, on a finished workout, logs it). */
-  protected async addExercise(): Promise<void> {
-    const log = this.log();
-    const exercise = await openExercisePicker(this.sheet, {
-      catalog: this.state.catalog,
-      recent: recentEntries(this.myLogs() ?? [], log?.id ?? null),
-      fromCrates: this.fromCrates.value() ?? [],
-      loggedIds: new Set(log?.entries.map((e) => e.exerciseId) ?? []),
-      units: this.state.units(),
-      newId: () => this.state.app.ids.newId(),
-    });
-    if (exercise) await this.logExercise(exercise);
-  }
-
-  /** Re-opens an exercise: its targets while planning, else what was logged. */
-  protected async editEntry(entry: ExerciseLogEntry): Promise<void> {
-    if (!this.mine()) return;
-    const cues = this.state.catalog.byId(entry.exerciseId)?.cues ?? null;
-    await this.logExercise(loggableFromEntry(entry, cues));
-  }
-
-  /** Removes at once (it's one tap from the row), with Undo to put the sets back. */
-
-  protected async removeEntry(entry: ExerciseLogEntry): Promise<void> {
-    const log = this.log();
-    if (!log || !this.mine()) return;
-    const logged = entryFor(log, entry.exerciseId);
-    const planned = plannedFor(log, entry.exerciseId);
-    const at = log.plan.findIndex((e) => e.exerciseId === entry.exerciseId);
-    const removed = await this.state.run((app) =>
-      app.loggingService.removeEntry(log.id, entry.exerciseId),
-    );
-    if (!removed) return;
-    this.state.toast(`Removed ${entry.exerciseName}.`, () => {
-      void this.state.run(async (app) => {
-        if (planned) await app.loggingService.planExercise(log.id, planned, at);
-        if (logged) await app.loggingService.recordEntry(log.id, logged);
-      });
-    });
-  }
-
-  private async logExercise(exercise: LoggableExercise): Promise<void> {
-    const log = this.log();
-    if (!log || !this.mine()) return;
-    const planning = !isSubmitted(log);
-    const entry = await openSetLogger(this.sheet, {
-      exercise,
-      existing: planning ? plannedFor(log, exercise.id) : entryFor(log, exercise.id),
-      previous: lastEntry(this.myLogs() ?? [], exercise.id, log.id),
-      units: this.state.units(),
-      mode: planning ? 'plan' : 'log',
-    });
-    if (!entry || entry.sets.length === 0) return;
-    await this.state.run((app) =>
-      planning
-        ? app.loggingService.planExercise(log.id, entry)
-        : app.loggingService.recordEntry(log.id, entry),
-    );
-  }
-
-  /** Back to the Plan, where the workout shows how far along it is. */
-  protected closeRunner(): void {
-    if (this.router.lastSuccessfulNavigation()?.previousNavigation) {
-      this.location.back();
-      return;
-    }
-    void this.router.navigate(['/'], { replaceUrl: true });
-  }
-
-  /**
-   * Stops the clock and shares the workout. With planned sets still to do,
-   * asks first: they won't be logged.
-   */
-  protected async finish(): Promise<void> {
-    const log = this.log();
-    if (!log || this.busy()) return;
-    const progress = planProgress(log);
-    if (progress.done < progress.total) {
-      const left = progress.total - progress.done;
-      const go = await confirmDialog(this.dialog, {
-        title: 'Finish now?',
-        message: `${Fmt.count(left, 'planned set')} ${left === 1 ? 'isn’t' : 'aren’t'} done and won’t be logged. Everything you did will be.`,
-        action: 'Finish',
-      });
-      if (!go) return;
-    }
-    this.busy.set(true);
-    const done = await this.state.run(
-      (app) => app.loggingService.submit(log.id, this.state.now()),
-      'Workout logged. Nice work.',
-    );
-    this.busy.set(false);
-    // Back to the Plan, where the day shows it done and what it earned.
-    if (done) await this.router.navigate(['/'], { replaceUrl: true });
   }
 
   /** Deletes this finished workout, with Undo, and goes back. */
@@ -413,12 +208,5 @@ export class LogPage {
       (app) => app.loggingService.editDetails(log.id, details, this.state.now()),
       'Workout updated.',
     );
-  }
-
-  /** Row clicks edit too (pointer convenience; the buttons are the controls). */
-  protected rowClick(event: MouseEvent, entry: ExerciseLogEntry): void {
-    if ((event.target as Element).closest('button')) return;
-    if (getSelection()?.toString()) return;
-    void this.editEntry(entry);
   }
 }

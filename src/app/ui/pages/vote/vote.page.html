@@ -75,52 +75,6 @@
       Even split
     </button>
 
-    <pch-section title="Plans" />
-    <p class="pch-note">For each rule, the middle vote wins.</p>
-    <pch-list-card [pchStagger]="2">
-      @for (r of planRules(); track r.key) {
-        <div class="category">
-          <div class="what">
-            <span class="pch-title-medium">{{ r.label }}</span>
-            <span class="pch-body-small muted">{{ r.describe }}</span>
-            <span class="pch-body-small muted"
-              >Crate {{ r.crate }}{{ r.unit
-              }}{{
-                r.season !== null && r.season !== r.crate
-                  ? ' · this Season ' + r.season + r.unit
-                  : ''
-              }}</span
-            >
-          </div>
-          <div class="stepper">
-            <button
-              matIconButton
-              class="outlined"
-              type="button"
-              [disabled]="r.mine <= r.min"
-              [attr.aria-label]="'Less: ' + r.label"
-              (click)="nudgeRule(r.key, -1)"
-            >
-              <span class="material-symbols-rounded" aria-hidden="true">remove</span>
-            </button>
-            <span class="pch-title-large value" [attr.aria-label]="r.label + ' ' + r.mine + r.unit"
-              >{{ r.mine }}{{ r.unit }}</span
-            >
-            <button
-              matIconButton
-              class="tonal"
-              type="button"
-              [disabled]="r.mine >= r.max"
-              [attr.aria-label]="'More: ' + r.label"
-              (click)="nudgeRule(r.key, 1)"
-            >
-              <span class="material-symbols-rounded" aria-hidden="true">add</span>
-            </button>
-          </div>
-        </div>
-      }
-    </pch-list-card>
-
     @if (d.season) {
       <p class="pch-note season-note">
         “{{ d.season.name }}” keeps the rules it started with; votes apply to the next Season.

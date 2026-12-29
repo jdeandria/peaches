@@ -21,30 +21,11 @@
         <pch-matchup-card [board]="b" [pchStagger]="0" />
       }
 
-      <pch-section title="How the score adds up" />
-      <pch-list-card [pchStagger]="2">
-        <div class="category heading pch-label-medium muted" aria-hidden="true">
-          <span class="what"></span>
-          <span class="amount">{{ myName() }}</span>
-          @if (hasOpponent()) {
-            <span class="amount">{{ theirName() }}</span>
-          }
-        </div>
-        @for (line of breakdown(); track line.label) {
-          <div class="category">
-            <span class="what pch-title-small">{{ line.label }}</span>
-            <span class="amount pch-title-small">{{ line.mine }}</span>
-            @if (hasOpponent()) {
-              <span class="amount pch-title-small">{{ line.theirs }}</span>
-            }
-          </div>
-        }
-      </pch-list-card>
       @if (editedSince()) {
         <p class="pch-note">Workouts were edited after the week closed; the final score stands.</p>
       }
 
-      <pch-section title="Workout points by category" />
+      <pch-section title="Points by category" />
       <pch-list-card [pchStagger]="2">
         <div class="category heading pch-label-medium muted" aria-hidden="true">
           <span class="icon-space"></span>

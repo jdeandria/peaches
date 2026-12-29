@@ -7,7 +7,7 @@ import {
   stringOrNull,
 } from '../core/json';
 import { LOG_TRACKS, LoggableExercise } from '../exercises/loggable';
-import { distanceKindFromJson, WorkoutLog } from './workout-log';
+import { distanceKindFromJson, entryStart, ExerciseLogEntry, WorkoutLog } from './workout-log';
 
 /**
  * An exercise a member has logged, as their Crate sees it: shared
@@ -40,9 +40,22 @@ export function sharedExercisesOf(log: WorkoutLog): SharedExercise[] {
         takesLoad: e.takesLoad,
         distanceKind: e.distanceKind,
       },
-      lastLoggedAt: log.startedAt,
+      lastLoggedAt: lastDone(log, e),
     })),
   );
+}
+
+/**
+ * When an exercise of a log was last done: its latest timed set, else
+ * when it was started, else when the log was. A day's log grows through
+ * the day, so its exercises aren't all as old as its start.
+ */
+function lastDone(log: WorkoutLog, entry: ExerciseLogEntry): Date {
+  const latest = entry.sets.reduce<Date | null>(
+    (max, s) => (s.at && (!max || s.at > max) ? s.at : max),
+    null,
+  );
+  return latest ?? entryStart(entry) ?? log.startedAt;
 }
 
 export function sharedExerciseFromJson(json: JsonMap): SharedExercise {

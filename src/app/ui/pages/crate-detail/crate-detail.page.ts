@@ -134,7 +134,7 @@ export function thisWeek(args: {
     return {
       kind: 'note',
       text: `${season.name} starts ${Fmt.day(season.startWeek)}.${
-        playing && soon ? ' Plan your first week on the Plan tab: your opponent sees it.' : ''
+        playing && soon ? ' Every workout you log from then counts.' : ''
       }`,
     };
   }

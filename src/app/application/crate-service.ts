@@ -103,7 +103,7 @@ export class CrateService {
   /**
    * Deletes a Crate for everyone in it, with its Seasons, votes and disputes.
    * Only its owner can, and it can't be undone. Members keep their own
-   * workouts and plans. Safe to run again if it was cut short.
+   * workouts. Safe to run again if it was cut short.
    */
   async deleteCrate(crateId: string, peachId: string): Promise<void> {
     const crate = await this.crates.getById(crateId);

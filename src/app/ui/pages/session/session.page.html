@@ -1,0 +1,50 @@
+<pch-page title="Workout">
+  @if (loading()) {
+    <div class="loading"><pch-loading-indicator /></div>
+  } @else {
+    <pch-day-strip
+      class="days"
+      [from]="firstDay()"
+      [to]="today()"
+      [selected]="date()"
+      [marked]="marked()"
+      (selectedChange)="pick($event)"
+    />
+
+    <header class="day-head">
+      <h2 class="pch-title-large">{{ dayTitle() }}</h2>
+      <p class="pch-body-medium">{{ daySummary() }}</p>
+    </header>
+
+    @for (l of earlier(); track l.id; let i = $index) {
+      <pch-day-log [log]="l" [day]="date()" [label]="'Earlier exercises, part ' + (i + 1)" />
+    }
+
+    @if (blank()) {
+      @if (isToday()) {
+        <div class="first">
+          <span class="material-symbols-rounded" aria-hidden="true">fitness_center</span>
+          <h3 class="pch-title-large">What’s first?</h3>
+          <p class="pch-body-medium">
+            Add an exercise and log each set as you do it. Your Crates see it as you go.
+          </p>
+          <button matButton="filled" type="button" class="big" (click)="editor.addExercise()">
+            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+            Add exercise
+          </button>
+        </div>
+      } @else {
+        <button matButton="tonal" type="button" class="add alone" (click)="editor.addExercise()">
+          <span class="material-symbols-rounded" aria-hidden="true">add</span>
+          Add exercise
+        </button>
+      }
+    } @else {
+      <pch-workout-timeline class="day" [editor]="editor" [now]="tick()" />
+      <button matButton="tonal" type="button" class="add" (click)="editor.addExercise()">
+        <span class="material-symbols-rounded" aria-hidden="true">add</span>
+        Add exercise
+      </button>
+    }
+  }
+</pch-page>

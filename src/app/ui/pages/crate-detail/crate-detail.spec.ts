@@ -8,7 +8,7 @@ import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dial
 import { DEMO_PEACH_ID } from '../../../data/demo/demo-seeder';
 import { LocalDate } from '../../../domain/core/local-date';
 import { Crate } from '../../../domain/models/crate';
-import { categoryWeights, DEFAULT_PLAN_RULES } from '../../../domain/models/scoring';
+import { categoryWeights } from '../../../domain/models/scoring';
 import { matchup, Round } from '../../../domain/models/season';
 import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../../../testing/test-app';
 import { CrateSheetData } from '../crates/crate-actions-sheet';
@@ -87,14 +87,14 @@ describe('CrateDetailPage', () => {
     expect(header.nextElementSibling?.contains(views)).toBe(true);
     expect(el.querySelector('.content')?.firstElementChild?.tagName).toBe('PCH-BUTTON-GROUP');
 
-    // Week 3 against Cho: the same card as on the Plan, without the week again.
+    // Week 3 against Cho: the matchup card, without the week again.
     const card = el.querySelector('pch-matchup-card')!;
     const sides = Array.from(card.querySelectorAll('.side')).map((s) =>
       [s.querySelector('.name'), s.querySelector('.caption')].map((e) => e?.textContent?.trim()),
     );
     expect(sides).toHaveLength(2);
-    expect(sides[0].join(' ')).toMatch(/^You [\d.]+ of [\d.]+ planned$/);
-    expect(sides[1].join(' ')).toMatch(/^Cho [\d.]+ of [\d.]+ planned$/);
+    expect(sides[0].join(' ')).toMatch(/^You (\d+ workouts?|No workouts yet)$/);
+    expect(sides[1].join(' ')).toMatch(/^Cho (\d+ workouts?|No workouts yet)$/);
     expect(card.querySelector('.meta')).toBeNull();
     expect(card.querySelector('a')?.getAttribute('href')).toMatch(/^\/matchups\//);
   });
@@ -104,8 +104,6 @@ describe('CrateDetailPage', () => {
     const el = await render(lifters.id);
     expect(el.textContent).toContain('Strength Block 1 starts Mon, Oct 19.');
     expect(el.querySelector('pch-matchup-card')).toBeNull();
-    // The Plan tab is where planning happens; no shortcut to it here.
-    expect(el.querySelector('a[href="/?week=next"]')).toBeNull();
   });
 
   it('shows disputes to vote on, then the Season, activity or members', async () => {
@@ -453,7 +451,7 @@ describe('NewSeasonDialog', () => {
     await backend.container.votingService.castBallot(
       crate.id,
       DEMO_PEACH_ID,
-      { weights: categoryWeights({ ride: 100 }), plan: DEFAULT_PLAN_RULES },
+      { weights: categoryWeights({ ride: 100 }) },
       FIXED_NOW,
     );
     const close = vi.fn();
@@ -473,9 +471,8 @@ describe('NewSeasonDialog', () => {
     // Only its owner so far: every week would be a bye, so say so (with the code).
     expect(el.textContent).toContain('You’re the only Peach here');
     expect(el.textContent).toContain(crate.inviteCode);
-    expect(el.textContent).toContain(
-      'Ride 100; plans earn +25% when hit and cost 50% of any shortfall',
-    );
+    expect(el.textContent).toContain('Ride 100');
+    expect(el.textContent).not.toContain('plans earn');
     const options = Array.from(el.querySelectorAll('[role=radio]')).map((b) =>
       b.textContent?.trim(),
     );
