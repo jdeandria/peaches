@@ -1,14 +1,14 @@
 import { Ballot } from '../domain/models/ballot';
 import { isActiveMembership } from '../domain/models/crate';
-import { categoryWeights, planRules, ScoringRules } from '../domain/models/scoring';
+import { categoryWeights, ScoringRules } from '../domain/models/scoring';
 import { BallotRepository, CrateRepository } from '../domain/repositories';
 import { BallotTally } from '../domain/services/ballot-tally';
 import { DomainError } from './errors';
 
 /**
- * Crate members vote on how the Crate scores: what each category is worth
- * and the plan rules. Ballots can change at any time; a Season freezes the
- * tally when it is scheduled.
+ * Crate members vote on how the Crate scores: what each category is
+ * worth. Ballots can change at any time; a Season freezes the tally when it
+ * is scheduled.
  */
 export class VotingService {
   constructor(
@@ -27,7 +27,7 @@ export class VotingService {
     }
     let checked: ScoringRules;
     try {
-      checked = { weights: categoryWeights(rules.weights), plan: planRules(rules.plan) };
+      checked = { weights: categoryWeights(rules.weights) };
     } catch (e) {
       throw new DomainError(e instanceof Error ? e.message : String(e));
     }

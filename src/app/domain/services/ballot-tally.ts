@@ -2,30 +2,17 @@ import {
   CategoryWeights,
   DEFAULT_RULES,
   DEFAULT_WEIGHTS,
-  PLAN_RULE_KEYS,
-  PlanRules,
   SCORING_CATEGORIES,
   ScoringCategory,
   ScoringRules,
   WEIGHT_BUDGET,
 } from '../models/scoring';
 
-/**
- * Combines members' ballots into a Crate's rules.
- *
- * Each plan rule is the middle vote (the lower of the two middle votes
- * when there is an even number), so one extreme ballot can't drag it
- * anywhere. Weights are the mean of the budget ballots (see `tally`).
- */
+/** Combines members' ballots into a Crate's rules: the mean of their weights (see `tally`). */
 export const BallotTally = {
   rules(ballots: readonly ScoringRules[]): ScoringRules {
     if (ballots.length === 0) return DEFAULT_RULES;
-    const plan = {} as Record<keyof PlanRules, number>;
-    for (const key of PLAN_RULE_KEYS) {
-      const votes = ballots.map((b) => b.plan[key]).sort((a, b) => a - b);
-      plan[key] = votes[Math.floor((votes.length - 1) / 2)];
-    }
-    return { weights: BallotTally.tally(ballots.map((b) => b.weights)), plan };
+    return { weights: BallotTally.tally(ballots.map((b) => b.weights)) };
   },
 
   /**

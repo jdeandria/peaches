@@ -13,7 +13,6 @@ import {
   isBotId,
 } from '../models/bot';
 import { DEFAULT_WEIGHTS } from '../models/scoring';
-import { plannedEntries } from '../models/week-plan';
 import { BotTrainer, botLoadKg, parseBotLogId } from './bot-trainer';
 import { implausibility } from './plausibility';
 import { ScoringService } from './scoring-service';
@@ -56,23 +55,22 @@ describe('BotTrainer', () => {
     );
   });
 
-  it('plans the same week the same way every time, and other weeks differently', () => {
-    const a = new BotTrainer(catalog, new UtcZoneClock()).plan(bot(1), monday);
-    const b = new BotTrainer(catalog, new UtcZoneClock()).plan(bot(1), addDays(monday, 3));
+  it('sets out the same week the same way every time, and other weeks differently', () => {
+    const a = new BotTrainer(catalog, new UtcZoneClock()).sessions(bot(1), monday);
+    const b = new BotTrainer(catalog, new UtcZoneClock()).sessions(bot(1), addDays(monday, 3));
     expect(b).toEqual(a);
-    expect(trainer.plan(bot(1), addDays(monday, 7))).not.toEqual(a);
-    expect(trainer.plan(bot(2), monday)).not.toEqual(a);
+    expect(trainer.sessions(bot(1), addDays(monday, 7))).not.toEqual(a);
+    expect(trainer.sessions(bot(2), monday)).not.toEqual(a);
   });
 
-  it('plans workouts on different days of the week, each plausible', () => {
+  it('sets out workouts on different days of the week, each plausible', () => {
     for (const level of BOT_LEVELS) {
       for (const style of BOT_STYLES) {
         for (const week of weeks) {
-          const plan = trainer.plan(bot(1, level, style), week);
-          expect(plan.weekStart).toBe(week);
-          expect(plan.workouts.length).toBeGreaterThanOrEqual(2);
-          expect(new Set(plan.workouts.map((w) => w.day)).size).toBe(plan.workouts.length);
-          for (const w of plan.workouts) {
+          const sessions = trainer.sessions(bot(1, level, style), week);
+          expect(sessions.length).toBeGreaterThanOrEqual(2);
+          expect(new Set(sessions.map((w) => w.day)).size).toBe(sessions.length);
+          for (const w of sessions) {
             expect(w.day >= week && w.day <= addDays(week, 6)).toBe(true);
             expect(w.exercises.length).toBeGreaterThan(0);
             for (const e of w.exercises) {
@@ -90,7 +88,9 @@ describe('BotTrainer', () => {
   it('runners run, lifters lift', () => {
     const kinds = (style: BotStyle) =>
       weeks.flatMap((w) =>
-        plannedEntries(trainer.plan(bot(1, 'steady', style), w)).map((e) => e.track),
+        trainer
+          .sessions(bot(1, 'steady', style), w)
+          .flatMap((s) => s.exercises.map((e) => e.track)),
       );
     const share = (tracks: string[], track: string) =>
       tracks.filter((t) => t === track).length / tracks.length;
@@ -98,12 +98,11 @@ describe('BotTrainer', () => {
     expect(kinds('lifter')).not.toContain('distance');
   });
 
-  it('stronger bots plan to earn more, and lift more', () => {
+  it('stronger bots earn more, and lift more', () => {
     const worth = (level: BotLevel) =>
       weeks.reduce(
         (sum, w) =>
-          sum +
-          scoring.scorePlan(plannedEntries(trainer.plan(bot(1, level), w)), DEFAULT_WEIGHTS).total,
+          sum + scoring.scoreWeek(trainer.weekLogs(bot(1, level), crate, w), DEFAULT_WEIGHTS).total,
         0,
       ) / weeks.length;
     expect(worth('easy')).toBeLessThan(worth('steady'));
@@ -115,16 +114,16 @@ describe('BotTrainer', () => {
     );
   });
 
-  it('does most of its plan, at times on the day it planned, as shared submitted logs', () => {
+  it('does most of what it sets out to, on the day, as shared submitted logs', () => {
     let planned = 0;
     let done = 0;
     for (const [n, week] of [1, 2, 3, 4].flatMap((n) => weeks.map((w) => [n, w] as const))) {
-      const plan = trainer.plan(bot(n), week);
+      const sessions = trainer.sessions(bot(n), week);
       const logs = trainer.weekLogs(bot(n), crate, week);
-      planned += plan.workouts.length;
+      planned += sessions.length;
       done += logs.length;
       for (const log of logs) {
-        const workout = plan.workouts.find((w) => w.id === log.id)!;
+        const workout = sessions.find((w) => w.id === log.id)!;
         expect(log.startedAt.toISOString().slice(0, 10)).toBe(workout.day);
         expect(log.status).toBe('submitted');
         expect(log.peachId).toBe(bot(n).id);
@@ -145,27 +144,18 @@ describe('BotTrainer', () => {
     expect(done / planned).toBeGreaterThan(0.6);
   });
 
-  it('easy bots miss their plan more often than strong ones', () => {
-    const hits = (level: BotLevel) =>
+  it('easy bots skip workouts more often than strong ones', () => {
+    const skipped = (level: BotLevel) =>
       [1, 2, 3, 4, 5].reduce(
         (n, i) =>
           n +
-          weeks.filter((w) => {
+          weeks.reduce((missed, w) => {
             const b = bot(i, level);
-            const committed = scoring.scorePlan(
-              plannedEntries(trainer.plan(b, w)),
-              DEFAULT_WEIGHTS,
-            ).total;
-            const earned = scoring.scoreTotals(
-              scoring.totalsOf(trainer.weekLogs(b, crate, w)),
-              DEFAULT_WEIGHTS,
-            ).total;
-            return earned >= committed;
-          }).length,
+            return missed + trainer.sessions(b, w).length - trainer.weekLogs(b, crate, w).length;
+          }, 0),
         0,
       );
-    expect(hits('easy')).toBeLessThan(hits('strong'));
-    expect(hits('strong')).toBeGreaterThan(0);
+    expect(skipped('easy')).toBeGreaterThan(skipped('strong'));
   });
 
   it('shares a workout once it is finished, and only while it was in the Crate', () => {
@@ -196,7 +186,7 @@ describe('BotTrainer', () => {
     const expected = [0, 7, 14].flatMap((d) => trainer.weekLogs(b, crate, addDays(monday, d)));
     expect(logs).toEqual(expected);
 
-    // Same plans in another zone, at that zone's times of day.
+    // The same workouts in another zone, at that zone's times of day.
     const tokyo = new BotTrainer(catalog, {
       startOfDay: (date) => new Date(utc(date).getTime() - 9 * 3_600_000),
       dateOf: (instant) =>

@@ -14,7 +14,7 @@ export interface NavDestination {
 }
 
 export const NAV_DESTINATIONS: readonly NavDestination[] = [
-  { label: 'Plan', icon: 'event_note', link: '/', matches: ['', 'plan', 'log'] },
+  { label: 'Workout', icon: 'fitness_center', link: '/', matches: ['', 'log'] },
   { label: 'Crates', icon: 'inventory_2', link: '/crates', matches: ['crates', 'matchups'] },
   { label: 'You', icon: 'person', link: '/you', matches: ['you'] },
 ];

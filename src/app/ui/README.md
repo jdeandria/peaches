@@ -54,7 +54,7 @@ and layout primitives. Everything is standalone, OnPush and signal-based. Import
 App frame with `<router-outlet>` inside `<main>`. Navigation per M3 window
 size class (pure CSS): bottom bar < 600px (68px), rail 600–839px (🍑, labels
 under icons), extended rail ≥ 840px (200px, labels beside icons). Destinations
-`NAV_DESTINATIONS`: Plan `/` (also active on `/plan/*` and `/log*`), Crates
+`NAV_DESTINATIONS`: Workout `/` (also active on `/log/*`), Crates
 `/crates` (also `/crates/*` and `/matchups/*`), You `/you`.
 docs/FLOW.md has what each tab holds and why. Active link
 has `aria-current="page"` and a filled icon. Includes a "Skip to content"
@@ -247,24 +247,57 @@ note under a section. Use it rather than an outlined card.
 
 ### `pch-stepper` — `Stepper`
 
-A number set with − and + (an outlined minus, a tonal plus), for planning:
-dials are for doing a set. Inputs `label` (required), `value` (required),
-`step` (1), `min` (0), `max` (9999), `format` (`(v) => string`); output
-`valueChange`. `SetFormat.steppers(set)` gives a set's specs.
+A number set with − and + (an outlined minus, a tonal plus) or typed: the
+number between them is a field. The buttons move it to the next multiple
+of `step` within `min` and `max`; typing takes any value in range. Inputs
+`label` (required), `value` (required), `step` (1), `min` (0), `max`
+(9999), `unit` (shown beside the label, and in the field's name: "Weight
+in kg"), `format` (`(v) => string`) and `parse` (`(text) => number |
+null`); output `valueChange`. `SetFormat.steppers(draft)` gives a set's
+specs.
 
 ```html
 <pch-stepper label="Reps" [value]="10" [min]="1" (valueChange)="reps.set($event)" />
 ```
 
-### `pch-workout-card` — `WorkoutCard` (`pages/plan/workout-card.ts`)
+### Logging a workout (`pages/log/`)
 
-A planned workout on the Plan: a row led by a play button this week (else
-its state), then name and what it's worth, that opens to its exercises,
-each with a play button too; Add exercise, swipe to
-remove, drag to reorder and a ⋮ menu. Tapping an exercise opens
-its `pch-stepper`s. Inputs `view: WorkoutView`, `monday: LocalDate`,
-`open: boolean`; output `openChange`. Its actions go
-through `PlanActions`, which the Plan page provides.
+The Workout tab (`pages/session/`) and a finished workout's page
+(`pages/log/log.page`) are the same three pieces:
+
+- `pch-workout-timeline` — `WorkoutTimeline`: the workout as a timeline,
+  an exercise per block with its sets as swipe rows (tap to change, swipe
+  or ✕ to remove), then "Set N is up" where the composer points or an
+  **Add set** button. Inputs `log`, `units`, `target` (the editor's),
+  `notes` (a line per exercise, e.g. last time's), `live` and `now` (a
+  workout under way ends with "Resting · 1:32"); outputs `editSet`,
+  `removeSet`, `addSet`, `removeExercise`.
+- `pch-set-composer` — `SetComposer`: one set's steppers and its button
+  (**Log set N**, or **Save set** with Remove and Cancel while changing
+  one). Goes in the page's `[pageBottomBar]`. Inputs `view`, `busy`,
+  `closable`; outputs `changed`, `commit`, `closed`, `remove`.
+- `LogEditor` (`log-editor.ts`): the state between them, made in a
+  component with `new LogEditor(logSignal)`. It decides what the composer
+  shows (`target`, `composer`), holds the numbers being entered, and does
+  the work through `LoggingService` (`commit`, `removeSet`,
+  `removeExercise`, `addExercise`), each removal with an Undo toast.
+
+```html
+<pch-workout-timeline
+  live
+  [log]="log"
+  [units]="units()"
+  [target]="editor.target()"
+  [now]="tick()"
+  (editSet)="editor.edit($event)"
+  (removeSet)="editor.removeSet($event)"
+  (addSet)="editor.aim($event)"
+  (removeExercise)="editor.removeExercise($event)"
+/>
+```
+
+`SetFormat` (`set-format.ts`) is how one exercise's sets are entered,
+shown ("8 × 60 kg", "1:30", "5.0 km in 25 min") and stored.
 
 ### `pch-empty-state` — `EmptyState`
 
@@ -402,6 +435,9 @@ switchers look alike from screen to screen). Output
 ```
 
 ### `pch-dial` — `Dial`
+
+Not used by any screen at the moment (sets are entered with `pch-stepper`);
+kept for its `parseNumber` and as a kit component.
 
 A number picker drawn as the rim of a large wheel whose hub is off the edge
 of the screen (`side="start"` curves like `)`, `"end"` like `(`): values run

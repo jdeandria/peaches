@@ -128,8 +128,8 @@ const MAX_DIFFICULTY = 3;
  * often than tricky ones, the template's kit where it has any), picked by `seed`, with a few sets each.
  * Reps, hold times and distances vary a little with the seed too. Loads
  * come from the last time the Peach did that exercise (`previous`), else
- * they're left for the Peach to set. With `available` (a location's
- * equipment), only the template's kit that is there is used.
+ * they're left for the Peach to set. With `available` (the kit to
+ * hand), only the template's kit that is there is used.
  */
 export function templateWorkout(
   template: WorkoutTemplate,

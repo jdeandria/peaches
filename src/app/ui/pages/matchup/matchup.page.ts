@@ -40,19 +40,11 @@ interface LogRow {
   readonly link: readonly string[];
 }
 
-/** "+45", "−26": a plan's points with their sign. */
-function signed(points: number): string {
-  if (points > 0) return `+${Fmt.points(points)}`;
-  if (points < 0) return `−${Fmt.points(-points)}`;
-  return '0';
-}
-
 /**
- * A week's head-to-head: each side brings their own workouts and plan.
- * Shows the score (live, then final) and exactly how it adds up: workout
- * points from everything logged, then each side's plan bonus or penalty,
- * then the workouts, with anything disputed. Before the week starts it
- * shows what each side has committed to so far.
+ * A week's head-to-head: each side brings the workouts they log.
+ * Shows the score (live, then final), the points by category, then each
+ * side's workouts, with anything disputed. Before the week starts it says
+ * when it does.
  */
 @Component({
   selector: 'pch-matchup-page',
@@ -155,28 +147,6 @@ export class MatchupPage {
     return { mine, theirs, final: result !== null };
   });
 
-  /** Workouts, then the plan, for each side: the whole score, line by line. */
-  protected readonly breakdown = computed(() => {
-    const s = this.sides();
-    if (!s) return [];
-    const sides = [s.mine, ...(s.theirs ? [s.theirs] : [])].filter((x) => x.committed > 0);
-    const hit = sides.every((x) => x.score.plan >= 0);
-    const short = sides.length > 0 && sides.every((x) => x.score.plan < 0);
-    const planLabel = short ? 'Plan penalty' : hit ? 'Plan bonus' : 'Plan bonus or penalty';
-    return [
-      {
-        label: 'Workouts',
-        mine: Fmt.points(s.mine.score.workouts.total),
-        theirs: s.theirs ? Fmt.points(s.theirs.score.workouts.total) : null,
-      },
-      {
-        label: planLabel,
-        mine: signed(s.mine.score.plan),
-        theirs: s.theirs ? signed(s.theirs.score.plan) : null,
-      },
-    ];
-  });
-
   /** Set when a closed week's workouts were edited afterwards. */
   protected readonly editedSince = computed(() => {
     const score = this.score();
@@ -206,7 +176,7 @@ export class MatchupPage {
     if (!b || !s) return [];
     const units = this.state.units();
     const amountOf = (side: MatchupSide | null, c: string) =>
-      side?.score.workouts.categories.find((x) => x.category === c);
+      side?.score.categories.find((x) => x.category === c);
     const weights = b.season.rules.weights;
     return SCORING_CATEGORIES.filter((c) => weights[c] > 0).map((c) => {
       const mine = amountOf(s.mine, c);

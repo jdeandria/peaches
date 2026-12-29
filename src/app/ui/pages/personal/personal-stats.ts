@@ -1,47 +1,11 @@
 import { addDays, LocalDate, localDateOfLocal, startOfWeek } from '../../../domain/core/local-date';
 import { DistanceKind } from '../../../domain/models/scoring';
-import { WeekPlan } from '../../../domain/models/week-plan';
 import { isSubmitted, WorkoutLog } from '../../../domain/models/workout-log';
 import { MetricExtractor } from '../../../domain/services/metric-extractor';
 
 /** The Monday of the week a log counts in, on this device. */
 export function weekOf(log: WorkoutLog): LocalDate {
   return startOfWeek(localDateOfLocal(log.startedAt));
-}
-
-/** One past week of a plan: workouts planned, and how many were done from it. */
-export interface PlanWeek {
-  readonly monday: LocalDate;
-  readonly planned: number;
-  readonly kept: number;
-}
-
-/**
- * How well plans were kept in the `weeks` weeks before `thisWeek`, oldest
- * first: a planned workout counts as kept when the log launched from it was
- * finished. Weeks with nothing planned are left out.
- */
-export function planKept(
-  plans: readonly WeekPlan[],
-  logs: readonly WorkoutLog[],
-  thisWeek: LocalDate,
-  weeks = 4,
-): { weeks: PlanWeek[]; planned: number; kept: number } {
-  const done = new Set(logs.filter(isSubmitted).map((l) => l.id));
-  const from = addDays(thisWeek, -7 * weeks);
-  const shown = plans
-    .filter((p) => p.weekStart >= from && p.weekStart < thisWeek && p.workouts.length > 0)
-    .map((p) => ({
-      monday: p.weekStart,
-      planned: p.workouts.length,
-      kept: p.workouts.filter((w) => w.logId !== null && done.has(w.logId)).length,
-    }))
-    .sort((a, b) => (a.monday < b.monday ? -1 : 1));
-  return {
-    weeks: shown,
-    planned: shown.reduce((n, w) => n + w.planned, 0),
-    kept: shown.reduce((n, w) => n + w.kept, 0),
-  };
 }
 
 /** Finished workouts in each of the last `weeks` weeks up to `thisWeek`, newest first. */

@@ -14,30 +14,6 @@
         <pch-section title="This week" [top]="8" />
         <pch-stat-tiles [pchStagger]="1" [tiles]="weekTiles()" aria-label="This week" />
 
-        <pch-section title="Plan kept" />
-        @let k = kept();
-        @if (k.planned === 0) {
-          <p class="pch-note">
-            Plan your weeks on the Plan tab and you’ll see how many planned workouts you get done.
-          </p>
-        } @else {
-          <pch-card variant="elevated" class="kept" [pchStagger]="2">
-            <p class="pch-title-medium kept-summary">{{ k.summary }}</p>
-            <pch-wavy-progress [value]="k.fraction" label="Plan kept" />
-            <ul class="bars" aria-label="Plan kept by week">
-              @for (b of k.bars; track b.key) {
-                <li class="bar" [attr.aria-label]="b.label + ': ' + b.text">
-                  <span class="bar-track" aria-hidden="true">
-                    <span class="bar-fill" [style.height.%]="b.fraction * 100"></span>
-                  </span>
-                  <span class="pch-label-small muted" aria-hidden="true">{{ b.short }}</span>
-                  <span class="pch-label-medium" aria-hidden="true">{{ b.text }}</span>
-                </li>
-              }
-            </ul>
-          </pch-card>
-        }
-
         <pch-section title="Workouts per week" />
         <pch-list-card [pchStagger]="3">
           @for (w of weeks(); track w.key) {
@@ -103,7 +79,7 @@
               <pch-list-card>
                 @for (row of week.rows; track row.log.id) {
                   <pch-swipe-row removable removeLabel="Delete" (remove)="deleteLog(row)">
-                    <a pch-list-row [routerLink]="row.submitted ? ['/log', row.log.id] : ['/log']">
+                    <a pch-list-row [routerLink]="row.submitted ? ['/log', row.log.id] : ['/']">
                       <ng-container
                         ngProjectAs="[rowLeading]"
                         [ngTemplateOutlet]="logLeading"
@@ -128,59 +104,6 @@
             }
           }
         </div>
-      }
-
-      @case ('equipment') {
-        <pch-section title="Where you train" [top]="8">
-          @if (locations().length < maxLocations) {
-            <button
-              sectionTrailing
-              matButton
-              type="button"
-              class="add-location"
-              (click)="editLocation(p, null)"
-            >
-              <span class="material-symbols-rounded" aria-hidden="true">add</span>
-              Add
-            </button>
-          }
-        </pch-section>
-        @if (locations().length === 0) {
-          <p class="pch-note">
-            Add Home, Gym or Travel: a workout planned there offers what fits the kit.
-          </p>
-        } @else {
-          <pch-list-card [pchStagger]="1" class="locations">
-            @for (l of locations(); track l.location.id) {
-              <pch-swipe-row
-                removable
-                removeLabel="Delete"
-                (remove)="deleteLocation(p, l.location)"
-              >
-                <div class="location">
-                  <button pch-list-row type="button" (click)="editLocation(p, l.location)">
-                    <span rowLeading class="material-symbols-rounded icon" aria-hidden="true"
-                      >location_on</span
-                    >
-                    {{ l.location.name }}
-                    <span rowSubtitle class="one-line">{{ l.summary }}</span>
-                  </button>
-                  <span class="pch-swipe-actions delete-location">
-                    <button
-                      matIconButton
-                      type="button"
-                      matTooltip="Delete"
-                      [attr.aria-label]="'Delete ' + l.location.name"
-                      (click)="deleteLocation(p, l.location)"
-                    >
-                      <span class="material-symbols-rounded" aria-hidden="true">delete</span>
-                    </button>
-                  </span>
-                </div>
-              </pch-swipe-row>
-            }
-          </pch-list-card>
-        }
       }
 
       @case ('settings') {

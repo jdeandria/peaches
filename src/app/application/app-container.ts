@@ -6,9 +6,7 @@ import {
   CrateRepository,
   DisputeRepository,
   PeachRepository,
-  RoutineRepository,
   SeasonRepository,
-  WeekPlanRepository,
   WorkoutLogRepository,
 } from '../domain/repositories';
 import { BotTrainer } from '../domain/services/bot-trainer';
@@ -18,8 +16,6 @@ import { withBots } from './bot-repositories';
 import { CrateService } from './crate-service';
 import { DisputeService } from './dispute-service';
 import { LoggingService } from './logging-service';
-import { PlanService } from './plan-service';
-import { RoutineService } from './routine-service';
 import { SeasonService } from './season-service';
 import { SessionService } from './session-service';
 import { VotingService } from './voting-service';
@@ -32,8 +28,6 @@ export interface Repositories {
   readonly logs: WorkoutLogRepository;
   readonly ballots: BallotRepository;
   readonly disputes: DisputeRepository;
-  readonly routines: RoutineRepository;
-  readonly plans: WeekPlanRepository;
 }
 
 /**
@@ -51,17 +45,13 @@ export class AppContainer implements Repositories {
   readonly logs: WorkoutLogRepository;
   readonly ballots: BallotRepository;
   readonly disputes: DisputeRepository;
-  readonly routines: RoutineRepository;
-  readonly plans: WeekPlanRepository;
 
   readonly windows: RoundWindowService;
   readonly scoring = new ScoringService();
   readonly botTrainer: BotTrainer;
   readonly crateService: CrateService;
   readonly loggingService: LoggingService;
-  readonly routineService: RoutineService;
   readonly votingService: VotingService;
-  readonly planService: PlanService;
   readonly disputeService: DisputeService;
   readonly seasonService: SeasonService;
   readonly sessionService: SessionService;
@@ -76,38 +66,20 @@ export class AppContainer implements Repositories {
   ) {
     ({
       crates: this.crates,
+      seasons: this.seasons,
       ballots: this.ballots,
       disputes: this.disputes,
-      routines: this.routines,
-      plans: this.plans,
     } = repositories);
     this.windows = new RoundWindowService(zone);
     this.botTrainer = new BotTrainer(catalog, zone);
-    ({
-      peaches: this.peaches,
-      seasons: this.seasons,
-      logs: this.logs,
-    } = withBots({
+    ({ peaches: this.peaches, logs: this.logs } = withBots({
       ...repositories,
       trainer: this.botTrainer,
-      windows: this.windows,
-      scoring: this.scoring,
       clock,
     }));
     this.crateService = new CrateService(this.crates, this.seasons, ids);
     this.loggingService = new LoggingService({ logs: this.logs, crates: this.crates, ids });
-    this.routineService = new RoutineService(this.routines, ids);
     this.votingService = new VotingService(this.ballots, this.crates);
-    this.planService = new PlanService({
-      plans: this.plans,
-      seasons: this.seasons,
-      crates: this.crates,
-      logs: this.logs,
-      logging: this.loggingService,
-      windows: this.windows,
-      ids,
-      scoring: this.scoring,
-    });
     this.disputeService = new DisputeService({
       disputes: this.disputes,
       logs: this.logs,
@@ -120,7 +92,6 @@ export class AppContainer implements Repositories {
       crates: this.crates,
       logs: this.logs,
       voting: this.votingService,
-      plans: this.planService,
       disputes: this.disputeService,
       ids,
       windows: this.windows,

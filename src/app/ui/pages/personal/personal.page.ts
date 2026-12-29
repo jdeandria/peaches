@@ -1,14 +1,11 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { MatButton, MatIconButton } from '@angular/material/button';
-import { MatDialog } from '@angular/material/dialog';
-import { MatTooltip } from '@angular/material/tooltip';
-import { firstValueFrom } from 'rxjs';
+import { MatButton } from '@angular/material/button';
 
 import { WeightUnits } from '../../../domain/core/units';
 import { addDays, LocalDate, localDateOfLocal, startOfWeek } from '../../../domain/core/local-date';
-import { EquipmentLocation, MAX_LOCATIONS, Peach } from '../../../domain/models/peach';
+import { Peach } from '../../../domain/models/peach';
 import { DistanceKind, ScoringCategory, SCORING_CATEGORIES } from '../../../domain/models/scoring';
 import { UnitSystem } from '../../../domain/models/training';
 import { isSubmitted, totalSets, WorkoutLog } from '../../../domain/models/workout-log';
@@ -21,7 +18,6 @@ import { ShapedAvatar } from '../../expressive/shaped-avatar';
 import { WavyProgress } from '../../expressive/wavy-progress';
 import { Fmt } from '../../format';
 import { Installer } from '../../install/installer';
-import { Card } from '../../layout/card';
 import { EmptyState } from '../../layout/empty-state';
 import { ListCard } from '../../layout/list-card';
 import { ListRow } from '../../layout/list-row';
@@ -30,20 +26,13 @@ import { Section } from '../../layout/section';
 import { Stagger } from '../../layout/stagger';
 import { StatTile, StatTiles } from '../../layout/stat-tiles';
 import { SwipeRow } from '../../layout/swipe-row';
-import {
-  equipmentSummary,
-  LocationDialog,
-  LocationDialogData,
-  LocationDialogResult,
-} from './location-dialog';
-import { personalRecords, planKept, weekOf, workoutsPerWeek } from './personal-stats';
+import { personalRecords, weekOf, workoutsPerWeek } from './personal-stats';
 
-export type PersonalView = 'stats' | 'history' | 'equipment' | 'settings';
+export type PersonalView = 'stats' | 'history' | 'settings';
 
 const VIEWS: readonly ButtonGroupOption<PersonalView>[] = [
   { value: 'stats', label: 'Stats' },
   { value: 'history', label: 'History' },
-  { value: 'equipment', label: 'Gear' },
   { value: 'settings', label: 'Settings' },
 ];
 
@@ -87,28 +76,22 @@ const LONGEST: Readonly<Record<DistanceKind, string>> = {
 
 /** Heaviest lifts listed. */
 const LIFT_RECORDS = 5;
-/** Weeks of plans looked back over. */
-const PLAN_WEEKS = 4;
 
 /**
- * You: how your training is going (this week, recent weeks, how well you
- * keep your plans, personal bests), every workout you've logged, where you
- * train and with what, and your settings. One view at a time, kept in
- * `?view=`.
+ * You: how your training is going (this week, recent weeks, personal
+ * bests), every workout you've logged, and your settings. One view at a
+ * time, kept in `?view=`.
  */
 @Component({
   selector: 'pch-personal-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ButtonGroup,
-    Card,
     EmptyState,
     ListCard,
     ListRow,
     LoadingIndicator,
     MatButton,
-    MatIconButton,
-    MatTooltip,
     NgTemplateOutlet,
     Page,
     RouterLink,
@@ -128,7 +111,6 @@ export class PersonalPage {
 
   private readonly state = inject(AppState);
   private readonly router = inject(Router);
-  private readonly dialog = inject(MatDialog);
   protected readonly installer = inject(Installer);
 
   protected readonly version = APP_VERSION;
@@ -208,29 +190,6 @@ export class PersonalPage {
     }));
   });
 
-  private readonly plans = this.state.watch(
-    () => this.state.peachId() ?? undefined,
-    (id, app) => app.plans.watchForPeach(id),
-  );
-
-  /** How many planned workouts were done, over the last few weeks. */
-  protected readonly kept = computed(() => {
-    const kept = planKept(this.plans.value() ?? [], this.logs() ?? [], this.thisWeek(), PLAN_WEEKS);
-    return {
-      ...kept,
-      summary: `${kept.kept} of ${Fmt.count(kept.planned, 'planned workout')} done in the last ${PLAN_WEEKS} weeks`,
-      fraction: kept.planned > 0 ? kept.kept / kept.planned : 0,
-      bars: kept.weeks.map((w) => ({
-        key: w.monday,
-        label: Fmt.week(w.monday),
-        short: Fmt.week(w.monday).split(' – ')[0],
-        text: `${w.kept} of ${w.planned}`,
-        fraction: w.kept / w.planned,
-        all: w.kept >= w.planned,
-      })),
-    };
-  });
-
   /** Personal bests, ready to show. */
   protected readonly records = computed(() => {
     const units = this.state.units();
@@ -283,7 +242,7 @@ export class PersonalPage {
         log,
         submitted,
         day: submitted ? Fmt.day(localDateOfLocal(log.startedAt)) : 'In progress',
-        names: names || (log.plan.length > 0 ? 'Planned, not started' : 'Nothing logged yet'),
+        names: names || 'Nothing logged yet',
         sets: totalSets(log),
         headline: lead ? Fmt.amount(lead, totals[lead], units) : null,
       };
@@ -319,74 +278,6 @@ export class PersonalPage {
         void this.state.run((app) => app.loggingService.restoreLog(removed));
       },
     );
-  }
-
-  // ── Equipment ────────────────────────────────────────────────────────────
-
-  protected readonly maxLocations = MAX_LOCATIONS;
-  protected readonly locations = computed(() =>
-    (this.peach()?.locations ?? []).map((location) => ({
-      location,
-      summary: equipmentSummary(location.equipment),
-    })),
-  );
-
-  /** Adds a location, or edits `existing`. */
-  protected async editLocation(peach: Peach, existing: EquipmentLocation | null): Promise<void> {
-    if (!existing && peach.locations.length >= MAX_LOCATIONS) {
-      this.state.toast(`You can keep up to ${MAX_LOCATIONS} locations.`);
-      return;
-    }
-    const ref = this.dialog.open<LocationDialog, LocationDialogData, LocationDialogResult>(
-      LocationDialog,
-      {
-        data: {
-          location: existing,
-          taken: peach.locations.filter((l) => l.id !== existing?.id).map((l) => l.name),
-        },
-        width: '520px',
-        maxWidth: 'calc(100vw - 32px)',
-      },
-    );
-    const result = await firstValueFrom(ref.afterClosed());
-    if (!result) return;
-    const locations = existing
-      ? peach.locations.map((l) => (l.id === existing.id ? { ...l, ...result } : l))
-      : [...peach.locations, { id: this.state.app.ids.newId(), ...result }];
-    await this.saveLocations(
-      peach,
-      locations,
-      existing ? 'Location saved.' : `Added ${result.name}.`,
-    );
-  }
-
-  /** Deletes a location at once, with Undo to put it back where it was. */
-  protected async deleteLocation(peach: Peach, location: EquipmentLocation): Promise<void> {
-    const at = peach.locations.findIndex((l) => l.id === location.id);
-    const saved = await this.saveLocations(
-      peach,
-      peach.locations.filter((l) => l.id !== location.id),
-    );
-    if (!saved) return;
-    this.state.toast(`Deleted ${location.name}.`, () => {
-      const current = this.peach();
-      if (!current || current.locations.some((l) => l.id === location.id)) return;
-      const locations = [...current.locations];
-      locations.splice(Math.min(at, locations.length), 0, location);
-      void this.saveLocations(current, locations);
-    });
-  }
-
-  private async saveLocations(
-    peach: Peach,
-    locations: readonly EquipmentLocation[],
-    success?: string,
-  ): Promise<boolean> {
-    const done = await this.state.run(async (app) => {
-      await app.peaches.save({ ...peach, locations });
-      return true;
-    }, success);
-    return done === true;
   }
 
   // ── Settings ─────────────────────────────────────────────────────────────

@@ -57,11 +57,10 @@ describe('PersonalPage', () => {
     expect(text(el.querySelector('.subtitle'))).toBe('2 Crates');
     expect(el.querySelector('.identity')).toBeNull();
     const views = Array.from(el.querySelectorAll('pch-button-group.views [role=radio]'));
-    expect(views.map(text)).toEqual(['Stats', 'History', 'Gear', 'Settings']);
+    expect(views.map(text)).toEqual(['Stats', 'History', 'Settings']);
     expect(views[0].getAttribute('aria-checked')).toBe('true');
     expect(sections(el)).toEqual([
       'This week',
-      'Plan kept',
       'Workouts per week',
       'Heaviest lifts',
       'Bests in one go',
@@ -78,11 +77,6 @@ describe('PersonalPage', () => {
       ['60', 'Active min'],
     ]);
     expect(stats.slice(3).map(([, label]) => label)).toEqual(['Weight moved', 'Reps']);
-    // The two weeks planned so far, each with a bar.
-    expect(text(el.querySelector('.kept-summary'))).toMatch(
-      /^\d+ of \d+ planned workouts done in the last 4 weeks$/,
-    );
-    expect(el.querySelectorAll('.bars .bar')).toHaveLength(2);
     const weeks = Array.from(el.querySelectorAll('.week-row .week-label')).map(text);
     expect(weeks.slice(0, 2)).toEqual(['This week', 'Last week']);
     expect(weeks).toHaveLength(6);
@@ -130,8 +124,9 @@ describe('PersonalPage', () => {
       }),
     );
     await stable(f);
-    const first = f.nativeElement.querySelector('a[pch-list-row][href^="/log"]');
-    expect(first?.getAttribute('href')).toBe('/log');
+    // It opens on the Workout tab, where it carries on.
+    const first = f.nativeElement.querySelector('a[pch-list-row]');
+    expect(first?.getAttribute('href')).toBe('/');
     expect(text(first)).toContain('In progress');
     expect(sections(f.nativeElement)[0]).toBe('This week');
   });
@@ -177,72 +172,6 @@ describe('PersonalPage', () => {
     await stable(f);
     expect(TestBed.inject(Router).url).toBe('/');
     expect(hrefs()).toEqual(before);
-  });
-
-  it('adds a location from a preset, edits it and deletes it with Undo', async () => {
-    const f = await render({ view: 'equipment' });
-    const el: HTMLElement = f.nativeElement;
-    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
-    expect(sections(el)).toEqual(['Where you train']);
-    expect(text(el)).toContain('Add Home, Gym or Travel');
-    // One way to add a place: the section's Add.
-    expect(button(el, 'Add a location')).toBeUndefined();
-
-    button(el, 'Add').click();
-    await stable(f);
-    const dialog = () => document.querySelector<HTMLElement>('pch-location-dialog')!;
-    /** Saves the dialog and waits for it to close. */
-    const submit = async () => {
-      dialog().querySelector('form')!.requestSubmit();
-      await settle(400);
-      await stable(f);
-    };
-    expect(text(dialog().querySelector('h2'))).toBe('New location');
-    button(dialog(), 'Home').click();
-    await stable(f);
-    const pressed = () =>
-      Array.from(dialog().querySelectorAll('.chip[aria-pressed="true"]')).map(text);
-    expect(pressed()).toContain('check Dumbbells');
-    // Bodyweight goes everywhere; nothing else needs choosing.
-    await submit();
-    const saved = async () => (await backend.container.peaches.getById(DEMO_PEACH_ID))!.locations;
-    const [home] = await saved();
-    expect(home.name).toBe('Home');
-    expect(home.equipment).toEqual([
-      'dumbbell',
-      'resistanceBand',
-      'pullUpBar',
-      'bench',
-      'wall',
-      'chair',
-    ]);
-    const row = () => el.querySelector('.locations [pch-list-row]');
-    expect(text(row())).toContain('Home');
-    expect(text(row())).toContain('Dumbbells, Resistance bands and 4 more');
-
-    // Tapping a place edits it, keeping the id; a name can't be blank.
-    el.querySelector<HTMLButtonElement>('.locations button[pch-list-row]')!.click();
-    await stable(f);
-    const name = dialog().querySelector<HTMLInputElement>('input')!;
-    name.value = ' ';
-    name.dispatchEvent(new Event('input'));
-    await stable(f);
-    expect(button(dialog(), 'Save').disabled).toBe(true);
-    expect(text(dialog())).toContain('Give it a name.');
-    name.value = 'Garage';
-    name.dispatchEvent(new Event('input'));
-    await stable(f);
-    await submit();
-    expect((await saved()).map((l) => [l.id, l.name])).toEqual([[home.id, 'Garage']]);
-
-    el.querySelector<HTMLButtonElement>('button[aria-label="Delete Garage"]')!.click();
-    await stable(f);
-    expect(await saved()).toEqual([]);
-    const [message, undo] = toast.mock.calls.at(-1)!;
-    expect(message).toBe('Deleted Garage.');
-    undo!();
-    await stable(f);
-    expect((await saved()).map((l) => l.name)).toEqual(['Garage']);
   });
 
   it('shows settings: units, sign out and version', async () => {
@@ -292,7 +221,6 @@ describe('PersonalPage', () => {
       '0',
       '0',
     ]);
-    expect(text(el)).toContain('Plan your weeks on the Plan tab');
     expect(text(el)).toContain('Your personal bests show up here');
   });
 

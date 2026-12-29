@@ -2,26 +2,10 @@
   <pch-page title="Workout" showBack backLink="/">
     <div class="loading"><pch-loading-indicator /></div>
   </pch-page>
-} @else if (nothing()) {
-  <pch-page title="Workout" showBack backLink="/">
-    <pch-empty-state
-      icon="event_note"
-      title="Nothing under way"
-      message="Every workout starts from your plan: put it on a day, then start it."
-    />
-  </pch-page>
 } @else if (!log() || !mine()) {
   <pch-page title="Workout" showBack backLink="/">
     <pch-empty-state icon="search_off" title="Workout not found" />
   </pch-page>
-} @else if (running()) {
-  <pch-session-runner
-    [log]="log()!"
-    [startAt]="exercise() ?? null"
-    [clock]="clock()"
-    (backToPlan)="closeRunner()"
-    (finish)="finish()"
-  />
 } @else {
   <pch-page [title]="title()" [subtitle]="subtitle()" showBack backLink="/">
     <ng-container pageActions>
@@ -44,64 +28,35 @@
         <span class="material-symbols-rounded" aria-hidden="true">delete</span>
       </button>
     </ng-container>
-    @if (tiles().length > 0) {
-      <pch-stat-tiles
-        class="tiles"
-        [pchStagger]="1"
-        [tiles]="tiles()"
-        aria-label="This workout adds up to"
-      />
-      @if (cratePoints().length > 0) {
-        <p class="pch-note points" [pchStagger]="1">
-          @for (c of cratePoints(); track c.name; let last = $last) {
-            <span
-              ><strong>{{ c.points }} pts</strong> in {{ c.name }}{{ last ? '' : ' · ' }}</span
-            >
-          }
-        </p>
-      }
-    }
 
-    @if (entries().length > 0) {
-      <pch-section title="Exercises" />
-      <pch-list-card [pchStagger]="2">
-        @for (v of entries(); track v.entry.exerciseId) {
-          <pch-swipe-row removable (remove)="removeEntry(v.entry)">
-            <!-- The row is a larger mouse target; keyboard and screen readers use its buttons. -->
-            <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
-            <div class="item clickable" (click)="rowClick($event, v.entry)">
-              <div class="text">
-                <span class="pch-title-medium">{{ v.entry.exerciseName }}</span>
-                <span class="pch-body-medium muted">{{ v.summary }}</span>
-              </div>
-              <span class="pch-swipe-actions">
-                <button
-                  matIconButton
-                  type="button"
-                  matTooltip="Remove"
-                  [attr.aria-label]="'Remove ' + v.entry.exerciseName"
-                  (click)="removeEntry(v.entry)"
-                >
-                  <span class="material-symbols-rounded" aria-hidden="true">delete</span>
-                </button>
-                <button
-                  matIconButton
-                  type="button"
-                  class="action filled"
-                  matTooltip="Edit sets"
-                  [attr.aria-label]="'Edit sets: ' + v.entry.exerciseName"
-                  (click)="editEntry(v.entry)"
-                >
-                  <span class="material-symbols-rounded" aria-hidden="true">edit</span>
-                </button>
-              </span>
-            </div>
-          </pch-swipe-row>
+    <pch-stat-tiles
+      class="tiles"
+      [pchStagger]="1"
+      [tiles]="tiles()"
+      aria-label="This workout adds up to"
+    />
+    @if (cratePoints().length > 0) {
+      <p class="pch-note points" [pchStagger]="1">
+        @for (c of cratePoints(); track c.name; let last = $last) {
+          <span
+            ><strong>{{ c.points }} pts</strong> in {{ c.name }}{{ last ? '' : ' · ' }}</span
+          >
         }
-      </pch-list-card>
+      </p>
     }
 
-    <button matButton="tonal" type="button" class="add" (click)="addExercise()">
+    <pch-section title="Timeline" />
+    <pch-workout-timeline
+      [pchStagger]="2"
+      [log]="log()!"
+      [units]="units()"
+      [target]="editor.target()"
+      (editSet)="editor.edit($event)"
+      (removeSet)="editor.removeSet($event)"
+      (addSet)="editor.aim($event)"
+      (removeExercise)="editor.removeExercise($event)"
+    />
+    <button matButton="tonal" type="button" class="add" (click)="editor.addExercise()">
       <span class="material-symbols-rounded" aria-hidden="true">add</span>
       Add exercise
     </button>
@@ -117,6 +72,19 @@
           />
         }
       </div>
+    }
+
+    @if (editor.composer(); as view) {
+      <pch-set-composer
+        pageBottomBar
+        closable
+        [view]="view"
+        [busy]="editor.busy()"
+        (changed)="editor.set($event.key, $event.value)"
+        (commit)="editor.commit()"
+        (closed)="editor.close()"
+        (remove)="editor.removeEditing()"
+      />
     }
   </pch-page>
 }

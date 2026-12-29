@@ -4,10 +4,6 @@
   padding: 48px 0;
 }
 
-.muted {
-  color: var(--mat-sys-on-surface-variant);
-}
-
 .disputes {
   display: flex;
   flex-direction: column;
@@ -23,48 +19,10 @@
   }
 }
 
-.item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 12px 8px 12px 16px;
-
-  &.clickable {
-    cursor: pointer;
-  }
-
-  &.clickable:hover {
-    background: color-mix(
-      in srgb,
-      var(--mat-sys-on-surface) calc(var(--mat-sys-hover-state-layer-opacity) * 100%),
-      transparent
-    );
-  }
-}
-
-.text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.action {
-  &.filled {
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
-  }
-}
-
-.peach {
-  font-size: 36px;
-  line-height: 1;
-}
-
 .add {
-  width: 100%;
-  margin: 16px 0 24px;
+  // In line with the timeline's cards, past its rail.
+  width: calc(100% - 32px);
+  margin: 4px 0 24px 32px;
 
   .material-symbols-rounded {
     margin-inline-end: 8px;

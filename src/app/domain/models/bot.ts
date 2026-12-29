@@ -10,7 +10,7 @@ import {
 import { Crate } from './crate';
 import { Peach, peach } from './peach';
 
-/** How hard a bot trains: how much it plans and how reliably it does it. */
+/** How hard a bot trains: how much it does a week, and how reliably. */
 export const BOT_LEVELS = ['easy', 'steady', 'strong'] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
 
@@ -44,10 +44,9 @@ export const BOT_NAMES: readonly string[] = [
  * a Crate. A bot is kept on its {@link Crate}, not as a Peach: everything
  * it does is worked out from its id, level and style (see `BotTrainer`),
  * so it needs no account, no device and nothing written for it. Each week
- * it plans workouts like a Peach (its plan's worth is its commitment) and
- * then does most of them, some better than planned and some worse, on the
- * days it planned them. Its workouts are shared with the Crate as they
- * happen, so they show in Activity and count in matchups like anyone's.
+ * it sets out a few workouts and does most of them, some days better and
+ * some worse. Its workouts are shared with the Crate as they happen, so
+ * they show in Activity and count in matchups like anyone's.
  *
  * Bots join Seasons scheduled while they're in the Crate. They don't vote
  * on the rules or on disputes, and their numbers can't be disputed (they

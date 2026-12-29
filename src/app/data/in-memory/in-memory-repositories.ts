@@ -1,7 +1,6 @@
 import { combineLatest, distinctUntilChanged, map, Observable } from 'rxjs';
 
 import { Repositories } from '../../application/app-container';
-import { LocalDate } from '../../domain/core/local-date';
 import { Ballot } from '../../domain/models/ballot';
 import { Crate, CrateMembership, isActiveMembership } from '../../domain/models/crate';
 import {
@@ -9,21 +8,16 @@ import {
   sharedExerciseKey,
   sharedExercisesOf,
 } from '../../domain/models/crate-exercise';
-import { Commitment, commitmentKey } from '../../domain/models/commitment';
 import { Dispute, DisputeVote } from '../../domain/models/dispute';
 import { Peach } from '../../domain/models/peach';
-import { byRoutineName, Routine } from '../../domain/models/routine';
 import { involves, Matchup, Round, Schedule, Season } from '../../domain/models/season';
-import { WeekPlan, weekPlanKey } from '../../domain/models/week-plan';
 import { isSubmitted, WorkoutLog } from '../../domain/models/workout-log';
 import {
   BallotRepository,
   CrateRepository,
   DisputeRepository,
   PeachRepository,
-  RoutineRepository,
   SeasonRepository,
-  WeekPlanRepository,
   WorkoutLogRepository,
 } from '../../domain/repositories';
 import { InMemoryStore } from './in-memory-store';
@@ -117,9 +111,6 @@ export class InMemorySeasonRepository implements SeasonRepository {
   private readonly seasons = new InMemoryStore<Season>((s) => s.id);
   private readonly rounds = new InMemoryStore<Round>((r) => r.id);
   private readonly matchups = new InMemoryStore<Matchup>((m) => m.id);
-  private readonly commitments = new InMemoryStore<Commitment>((c) =>
-    commitmentKey(c.roundId, c.peachId),
-  );
 
   async getById(id: string): Promise<Season | null> {
     return this.seasons.get(id);
@@ -186,7 +177,6 @@ export class InMemorySeasonRepository implements SeasonRepository {
   }
 
   async delete(seasonId: string): Promise<void> {
-    this.commitments.removeWhere((c) => c.seasonId === seasonId);
     this.matchups.removeWhere((m) => m.seasonId === seasonId);
     this.rounds.removeWhere((r) => r.seasonId === seasonId);
     this.seasons.remove(seasonId);
@@ -194,18 +184,6 @@ export class InMemorySeasonRepository implements SeasonRepository {
 
   watchMatchupsFor(peachId: string): Observable<Matchup[]> {
     return this.matchups.watch((all) => all.filter((m) => involves(m, peachId)));
-  }
-
-  async getCommitment(
-    _seasonId: string,
-    roundId: string,
-    peachId: string,
-  ): Promise<Commitment | null> {
-    return this.commitments.get(commitmentKey(roundId, peachId));
-  }
-
-  async saveCommitment(commitment: Commitment): Promise<void> {
-    this.commitments.put(commitment);
   }
 }
 
@@ -314,61 +292,6 @@ export class InMemoryDisputeRepository implements DisputeRepository {
   }
 }
 
-export class InMemoryRoutineRepository implements RoutineRepository {
-  private readonly store = new InMemoryStore<Routine>((r) => r.id);
-
-  async getById(id: string): Promise<Routine | null> {
-    return this.store.get(id);
-  }
-
-  async forPeach(peachId: string): Promise<Routine[]> {
-    return this.store.where((r) => r.peachId === peachId).sort(byRoutineName);
-  }
-
-  async save(routine: Routine): Promise<void> {
-    this.store.put(routine);
-  }
-
-  async delete(id: string): Promise<void> {
-    this.store.remove(id);
-  }
-
-  watchForPeach(peachId: string): Observable<Routine[]> {
-    return this.store.watch((all) => all.filter((r) => r.peachId === peachId).sort(byRoutineName));
-  }
-}
-
-const newestWeekFirst = (a: WeekPlan, b: WeekPlan) =>
-  a.weekStart < b.weekStart ? 1 : a.weekStart > b.weekStart ? -1 : 0;
-
-export class InMemoryWeekPlanRepository implements WeekPlanRepository {
-  private readonly store = new InMemoryStore<WeekPlan>((p) => weekPlanKey(p.peachId, p.weekStart));
-
-  async get(peachId: string, weekStart: LocalDate): Promise<WeekPlan | null> {
-    return this.store.get(weekPlanKey(peachId, weekStart));
-  }
-
-  async forPeach(peachId: string): Promise<WeekPlan[]> {
-    return this.store.where((p) => p.peachId === peachId).sort(newestWeekFirst);
-  }
-
-  async save(plan: WeekPlan): Promise<void> {
-    this.store.put(plan);
-  }
-
-  watch(peachId: string, weekStart: LocalDate): Observable<WeekPlan | null> {
-    return this.store
-      .watch(() => this.store.get(weekPlanKey(peachId, weekStart)))
-      .pipe(distinctUntilChanged());
-  }
-
-  watchForPeach(peachId: string): Observable<WeekPlan[]> {
-    return this.store.watch((all) =>
-      all.filter((p) => p.peachId === peachId).sort(newestWeekFirst),
-    );
-  }
-}
-
 /** A fresh, empty set of in-memory repositories. */
 export function inMemoryRepositories(): Repositories {
   return {
@@ -378,7 +301,5 @@ export function inMemoryRepositories(): Repositories {
     logs: new InMemoryWorkoutLogRepository(),
     ballots: new InMemoryBallotRepository(),
     disputes: new InMemoryDisputeRepository(),
-    routines: new InMemoryRoutineRepository(),
-    plans: new InMemoryWeekPlanRepository(),
   };
 }

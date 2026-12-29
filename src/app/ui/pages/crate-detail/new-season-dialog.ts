@@ -203,12 +203,10 @@ export class NewSeasonDialog {
     const r = this.rules();
     if (!r) return '…';
     const w = r.weights;
-    const weights = SCORING_CATEGORIES.filter((c) => w[c] > 0)
+    return SCORING_CATEGORIES.filter((c) => w[c] > 0)
       .sort((a, b) => w[b] - w[a])
       .map((c) => `${Fmt.category(c)} ${w[c]}`)
       .join(', ');
-    const { bonus, penalty } = r.plan;
-    return `${weights}; plans earn +${bonus}% when hit and cost ${penalty}% of any shortfall`;
   });
 
   protected onName(event: Event): void {

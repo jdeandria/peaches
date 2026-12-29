@@ -1,0 +1,112 @@
+@if (loading()) {
+  <pch-page title="Workout">
+    <div class="loading"><pch-loading-indicator /></div>
+  </pch-page>
+} @else if (log(); as log) {
+  <pch-page title="Workout" [toolbarTitle]="'Workout · ' + clock()">
+    <div pageTitle class="live-title">
+      <h1 class="pch-headline-medium">Workout</h1>
+      <span class="clock pch-title-medium" role="timer" aria-label="Session time">
+        <span class="beat" aria-hidden="true"></span>{{ clock() }}
+      </span>
+    </div>
+    <ng-container pageActions>
+      <button
+        matIconButton
+        type="button"
+        matTooltip="Discard workout"
+        aria-label="Discard workout"
+        [disabled]="busy()"
+        (click)="discard()"
+      >
+        <span class="material-symbols-rounded" aria-hidden="true">delete</span>
+      </button>
+      <button
+        matButton="filled"
+        type="button"
+        class="finish"
+        [disabled]="!canFinish() || busy()"
+        (click)="finish()"
+      >
+        Finish
+      </button>
+    </ng-container>
+
+    @if (log.entries.length === 0) {
+      <div class="first">
+        <span class="material-symbols-rounded" aria-hidden="true">fitness_center</span>
+        <h2 class="pch-title-large">What’s first?</h2>
+        <p class="pch-body-medium">Pick an exercise, then log each set as you do it.</p>
+        <button matButton="filled" type="button" class="big" (click)="editor.addExercise()">
+          <span class="material-symbols-rounded" aria-hidden="true">add</span>
+          Add exercise
+        </button>
+      </div>
+    } @else {
+      <pch-workout-timeline
+        live
+        [log]="log"
+        [units]="units()"
+        [target]="editor.target()"
+        [notes]="editor.lastTimes()"
+        [now]="tick()"
+        (editSet)="editor.edit($event)"
+        (removeSet)="editor.removeSet($event)"
+        (addSet)="editor.aim($event)"
+        (removeExercise)="editor.removeExercise($event)"
+      />
+      <button matButton="tonal" type="button" class="add" (click)="editor.addExercise()">
+        <span class="material-symbols-rounded" aria-hidden="true">add</span>
+        Add exercise
+      </button>
+    }
+
+    @if (editor.composer(); as view) {
+      <pch-set-composer
+        pageBottomBar
+        [view]="view"
+        [busy]="editor.busy()"
+        (changed)="editor.set($event.key, $event.value)"
+        (commit)="editor.commit()"
+        (closed)="editor.close()"
+        (remove)="editor.removeEditing()"
+      />
+    }
+  </pch-page>
+} @else {
+  <pch-page title="Workout" [subtitle]="today()">
+    <section class="hero" [pchStagger]="0" aria-labelledby="hero-title">
+      <span class="badge material-symbols-rounded" aria-hidden="true">fitness_center</span>
+      <h2 id="hero-title" class="pch-headline-small">Ready when you are</h2>
+      <p class="pch-body-large">
+        Pick an exercise and log each set as you do it. Your Crates see the workout when you finish.
+      </p>
+      <button matButton="filled" type="button" class="big" [disabled]="busy()" (click)="start()">
+        <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+        Start workout
+      </button>
+    </section>
+
+    <pch-section title="This week" />
+    <pch-stat-tiles [pchStagger]="1" [tiles]="week()" aria-label="This week" />
+
+    @if (recent().length > 0) {
+      <pch-section title="Recent">
+        <a sectionTrailing matButton routerLink="/you" [queryParams]="{ view: 'history' }"
+          >All workouts</a
+        >
+      </pch-section>
+      <pch-list-card [pchStagger]="2">
+        @for (r of recent(); track r.id) {
+          <a pch-list-row [routerLink]="['/log', r.id]">
+            {{ r.day }}
+            <span rowSubtitle>{{ r.summary }}</span>
+            <span rowTrailing class="material-symbols-rounded chevron" aria-hidden="true"
+              >chevron_right</span
+            >
+          </a>
+        }
+      </pch-list-card>
+    }
+  </pch-page>
+}

@@ -1,26 +1,25 @@
 import { IdGenerator } from '../domain/core/ids';
 import { isActiveMembership } from '../domain/models/crate';
 import { SharedExercise } from '../domain/models/crate-exercise';
+import { LoggableExercise } from '../domain/exercises/loggable';
 import {
-  entryFor,
-  ExerciseLogEntry,
-  hasStarted,
-  isSubmitted,
-  logPlannedSet,
-  pauseTimer,
+  addEntry,
+  addSet,
   elapsedSeconds,
-  planCoveringEntries,
-  plannedFor,
+  entryFor,
+  entryOf,
+  ExerciseLogEntry,
+  isSubmitted,
+  pauseTimer,
   removeEntry,
-  removePlanned,
-  reorderPlan,
+  removeSet,
+  replaceSet,
   resumeTimer,
   SetLog,
-  skipPlannedSet,
-  startSession,
-  unlogLastSet,
+  timed,
+  totalSets,
   upsertEntry,
-  upsertPlanned,
+  withoutEmptyEntries,
   WorkoutLog,
   workoutLog,
 } from '../domain/models/workout-log';
@@ -31,11 +30,17 @@ import { DomainError } from './errors';
 /** The longest session a log can record. */
 export const MAX_SESSION_SECONDS = 10 * 3600;
 
+/** Most sets one exercise can hold. */
+export const MAX_SETS = 30;
+/** Most exercises one workout can hold. */
+export const MAX_EXERCISES = 40;
+
 /**
- * Recording what a Peach did. Logs are the Peach's own: they are not tied to
+ * Recording what a Peach did: one session at a time, an exercise and a set
+ * at a time, as it happens. Logs are the Peach's own: they are not tied to
  * a Crate or Matchup, and submitting one shares it, and the exercises in it,
  * with every Crate the Peach is active in, where it scores toward that
- * week's matchup. The Peach can keep editing it after that.
+ * week's matchup. The Peach can keep editing it after that, set by set.
  */
 export class LoggingService {
   constructor(
@@ -46,16 +51,18 @@ export class LoggingService {
     },
   ) {}
 
-  /** The Peach's newest unsubmitted log, if they have one going. */
+  /** The Peach's newest unsubmitted log: the workout they have going, if any. */
   async currentLog(peachId: string): Promise<WorkoutLog | null> {
     return (await this.deps.logs.forPeach(peachId)).find((l) => !isSubmitted(l)) ?? null;
   }
 
   /**
-   * Starts a log with its clock already running since `startedAt`, for a
-   * workout recorded as it happens without a plan.
+   * Starts a workout, its clock running from `startedAt`. There is one at a
+   * time: with one already going, that one is returned.
    */
   async startLog(peachId: string, startedAt: Date): Promise<WorkoutLog> {
+    const going = await this.currentLog(peachId);
+    if (going) return going;
     const log = workoutLog({
       id: this.deps.ids.newId(),
       peachId,
@@ -67,109 +74,122 @@ export class LoggingService {
   }
 
   /**
-   * A new draft whose session plan is `plan`, not started yet: a planned
-   * workout being launched (see `PlanService.launch`), the only way a
-   * workout begins.
-   */
-  async newDraft(
-    peachId: string,
-    now: Date,
-    plan: readonly ExerciseLogEntry[] = [],
-  ): Promise<WorkoutLog> {
-    const log = workoutLog({ id: this.deps.ids.newId(), peachId, startedAt: now, plan });
-    await this.deps.logs.save(log);
-    return log;
-  }
-
-  /**
-   * The log screen opened: resumes the Peach's draft, or null with none
-   * (workouts start from the plan). Once started, its clock runs again; a
-   * draft not started yet takes today's date, so a workout launched on
-   * Sunday but done on Tuesday counts as Tuesday's.
+   * The Workout tab opened (or came back to the foreground): the workout
+   * the Peach has going, its clock running again, or null with none.
    */
   async resumeDraft(peachId: string, now: Date): Promise<WorkoutLog | null> {
     const draft = await this.currentLog(peachId);
     if (!draft) return null;
-    const covered = planCoveringEntries(draft);
-    const opened = hasStarted(covered)
-      ? resumeTimer(covered, now)
-      : covered.entries.length === 0
-        ? { ...covered, startedAt: now }
-        : startSession(covered, now);
+    const opened = resumeTimer(draft, now);
     if (opened !== draft) await this.deps.logs.save(opened);
     return opened;
   }
 
-  /** Starts the workout's clock (or resumes it): the Peach is about to do their sets. */
-  async startSession(logId: string, now: Date): Promise<WorkoutLog> {
+  /**
+   * Adds an exercise to a workout, with no sets yet (at the end, or at
+   * `at`). One already there is left as it is.
+   */
+  async addExercise(
+    logId: string,
+    exercise: Omit<LoggableExercise, 'cues'>,
+    at?: number,
+  ): Promise<WorkoutLog> {
     return this.update(logId, (log) => {
-      if (isSubmitted(log)) throw new DomainError('This workout is already finished.');
-      return startSession(log, now);
+      if (!entryFor(log, exercise.id) && log.entries.length >= MAX_EXERCISES) {
+        throw new DomainError(`A workout holds up to ${MAX_EXERCISES} exercises.`);
+      }
+      return addEntry(log, entryOf(exercise, { sets: [] }), at);
     });
   }
 
-  /** Adds or replaces the entry for one exercise, before or after submitting. */
-  async recordEntry(logId: string, entry: ExerciseLogEntry): Promise<WorkoutLog> {
+  /**
+   * Logs a set of an exercise in the workout, adding the exercise if it
+   * isn't there yet. In a workout under way it is timed (`now`), which is
+   * what the timeline shows; added to a finished one, it isn't. With `at`,
+   * the set goes there (putting one back).
+   *
+   * A workout begins with its first set: it then started as long ago as its
+   * clock has run, so one set up on Sunday night and done on Monday counts
+   * as Monday's.
+   */
+  async logSet(
+    logId: string,
+    exercise: Omit<LoggableExercise, 'cues'>,
+    set: SetLog,
+    now: Date,
+    at?: number,
+  ): Promise<WorkoutLog> {
+    return this.update(logId, (log) => {
+      const entry = entryFor(log, exercise.id);
+      if (!entry && log.entries.length >= MAX_EXERCISES) {
+        throw new DomainError(`A workout holds up to ${MAX_EXERCISES} exercises.`);
+      }
+      if (entry && entry.sets.length >= MAX_SETS) {
+        throw new DomainError(`An exercise holds up to ${MAX_SETS} sets.`);
+      }
+      const holding = entry ? log : addEntry(log, entryOf(exercise, { sets: [] }));
+      if (isSubmitted(log)) return this.checked(addSet(holding, exercise.id, set, at), exercise.id);
+      const running = resumeTimer(holding, now);
+      const begun =
+        totalSets(log) > 0
+          ? running
+          : {
+              ...running,
+              startedAt: new Date(now.getTime() - elapsedSeconds(running, now) * 1000),
+            };
+      return this.checked(addSet(begun, exercise.id, timed(set, set.at ?? now), at), exercise.id);
+    });
+  }
+
+  /** Changes the numbers of the set at `index` of an exercise. */
+  async updateSet(
+    logId: string,
+    exerciseId: string,
+    index: number,
+    set: SetLog,
+  ): Promise<WorkoutLog> {
+    return this.update(logId, (log) => {
+      if (!this.requireEntry(log, exerciseId).sets[index]) {
+        throw new DomainError('That set isn’t there any more.');
+      }
+      return this.checked(replaceSet(log, exerciseId, index, set), exerciseId);
+    });
+  }
+
+  /**
+   * Takes the set at `index` out of an exercise. The exercise stays in a
+   * workout under way; a finished one keeps at least one set.
+   */
+  async removeSet(logId: string, exerciseId: string, index: number): Promise<WorkoutLog> {
+    return this.update(logId, (log) => {
+      if (!this.requireEntry(log, exerciseId).sets[index]) {
+        throw new DomainError('That set isn’t there any more.');
+      }
+      const updated = removeSet(log, exerciseId, index);
+      if (!isSubmitted(log)) return updated;
+      // Nothing left of an exercise: it goes too, but not the last one.
+      const kept = withoutEmptyEntries(updated);
+      if (kept.entries.length === 0) throw new DomainError('A workout needs at least one set.');
+      return kept;
+    });
+  }
+
+  /**
+   * Adds or replaces the whole entry for one exercise, before or after
+   * submitting (at `at` when it's new: putting one back where it was).
+   */
+  async recordEntry(logId: string, entry: ExerciseLogEntry, at?: number): Promise<WorkoutLog> {
     const problem = implausibility(entry);
     if (problem) throw new DomainError(problem);
-    return this.update(logId, (log) => upsertEntry(log, entry));
+    return this.update(logId, (log) =>
+      entryFor(log, entry.exerciseId) ? upsertEntry(log, entry) : addEntry(log, entry, at),
+    );
   }
 
-  /**
-   * Plans an exercise for the session (at the end, or at `at`: putting one
-   * back where it was), or changes its target sets.
-   */
-  async planExercise(logId: string, planned: ExerciseLogEntry, at?: number): Promise<WorkoutLog> {
-    const problem = implausibility(planned);
-    if (problem) throw new DomainError(problem);
-    if (planned.sets.length === 0) throw new DomainError('Plan at least one set.');
-    return this.updateDraft(logId, (log) => upsertPlanned(log, planned, at));
-  }
-
-  /**
-   * Records a set done of a planned exercise, starting the workout's clock
-   * if it hasn't started.
-   */
-  async logSet(logId: string, exerciseId: string, set: SetLog, now: Date): Promise<WorkoutLog> {
-    return this.updateDraft(logId, (log) => {
-      if (!plannedFor(log, exerciseId)) throw new DomainError('That exercise isn’t planned.');
-      const logged = logPlannedSet(startSession(log, now), exerciseId, set);
-      const problem = implausibility(entryFor(logged, exerciseId)!);
-      if (problem) throw new DomainError(problem);
-      return logged;
-    });
-  }
-
-  /** Changes the order the planned exercises are done in (`exerciseIds`, first to last). */
-  async reorderPlan(logId: string, exerciseIds: readonly string[]): Promise<WorkoutLog> {
-    return this.updateDraft(logId, (log) => reorderPlan(log, exerciseIds));
-  }
-
-  /** Takes back the last set logged of an exercise. */
-  async undoSet(logId: string, exerciseId: string): Promise<WorkoutLog> {
-    return this.updateDraft(logId, (log) => unlogLastSet(log, exerciseId));
-  }
-
-  /** Drops the next planned set of an exercise. */
-  async skipSet(logId: string, exerciseId: string): Promise<WorkoutLog> {
-    return this.updateDraft(logId, (log) => skipPlannedSet(log, exerciseId));
-  }
-
-  /** How hard an exercise was, once its sets are done (null clears it). */
-  async rateExercise(logId: string, exerciseId: string, rpe: number | null): Promise<WorkoutLog> {
-    if (rpe !== null && (!Number.isInteger(rpe) || rpe < 1 || rpe > 10)) {
-      throw new DomainError('RPE is 1 to 10.');
-    }
-    return this.update(logId, (log) => {
-      const entry = entryFor(log, exerciseId);
-      return entry ? upsertEntry(log, { ...entry, rpe }) : log;
-    });
-  }
-
-  /** Removes an exercise: what was done of it and, on a draft, its plan. */
+  /** Removes an exercise and every set of it. */
   async removeEntry(logId: string, exerciseId: string): Promise<WorkoutLog> {
     return this.update(logId, (log) => {
-      const updated = removePlanned(removeEntry(log, exerciseId), exerciseId);
+      const updated = removeEntry(log, exerciseId);
       if (isSubmitted(log) && updated.entries.length === 0) {
         throw new DomainError('A workout needs at least one exercise.');
       }
@@ -220,16 +240,16 @@ export class LoggingService {
   async submit(logId: string, now: Date): Promise<WorkoutLog> {
     const log = await this.require(logId);
     if (isSubmitted(log)) throw new DomainError('This workout has already been submitted.');
-    if (log.entries.length === 0) throw new DomainError('Log at least one exercise first.');
+    // Exercises added but never done aren't part of what was done.
+    const done = withoutEmptyEntries(log);
+    if (done.entries.length === 0) throw new DomainError('Log at least one set first.');
     const submitted: WorkoutLog = {
-      ...log,
+      ...done,
       status: 'submitted',
       completedAt: now,
       durationSeconds: Math.min(MAX_SESSION_SECONDS, elapsedSeconds(log, now)),
       timerStartedAt: null,
       sharedWith: await this.activeCrateIds(log.peachId),
-      // The plan was for doing the workout; Crates see what was done.
-      plan: [],
     };
     await this.deps.logs.saveSubmitted(submitted);
     return submitted;
@@ -289,12 +309,18 @@ export class LoggingService {
     return updated;
   }
 
-  /** Like `update`, for changes only a draft can take. */
-  private updateDraft(logId: string, change: (log: WorkoutLog) => WorkoutLog): Promise<WorkoutLog> {
-    return this.update(logId, (log) => {
-      if (isSubmitted(log)) throw new DomainError('This workout is already finished.');
-      return change(log);
-    });
+  private requireEntry(log: WorkoutLog, exerciseId: string): ExerciseLogEntry {
+    const entry = entryFor(log, exerciseId);
+    if (!entry) throw new DomainError('That exercise isn’t in this workout.');
+    return entry;
+  }
+
+  /** `log`, unless the numbers of `exerciseId` in it are ones nobody could do. */
+  private checked(log: WorkoutLog, exerciseId: string): WorkoutLog {
+    const entry = entryFor(log, exerciseId);
+    const problem = entry ? implausibility(entry) : null;
+    if (problem) throw new DomainError(problem);
+    return log;
   }
 
   private async require(logId: string): Promise<WorkoutLog> {

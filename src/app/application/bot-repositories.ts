@@ -1,28 +1,12 @@
 import { from, Observable } from 'rxjs';
 
-import { Commitment, COMMITMENT_OPENS_MS, MAX_COMMITMENT } from '../domain/models/commitment';
 import { SharedExercise, sharedExercisesOf } from '../domain/models/crate-exercise';
-import {
-  botPeach,
-  crateIdOfBot,
-  CrateBot,
-  findBot,
-  isActiveBot,
-  isBotId,
-} from '../domain/models/bot';
+import { botPeach, crateIdOfBot, CrateBot, findBot, isBotId } from '../domain/models/bot';
 import { Crate } from '../domain/models/crate';
 import { Peach } from '../domain/models/peach';
-import { plannedEntries } from '../domain/models/week-plan';
 import { WorkoutLog } from '../domain/models/workout-log';
-import {
-  CrateRepository,
-  PeachRepository,
-  SeasonRepository,
-  WorkoutLogRepository,
-} from '../domain/repositories';
+import { CrateRepository, PeachRepository, WorkoutLogRepository } from '../domain/repositories';
 import { BotTrainer, parseBotLogId } from '../domain/services/bot-trainer';
-import { RoundWindowService } from '../domain/services/round-window';
-import { ScoringService } from '../domain/services/scoring-service';
 
 /** How far back a Crate's activity and exercises look for bots' workouts. */
 const RECENT_MS = 28 * 86_400_000;
@@ -30,30 +14,26 @@ const RECENT_MS = 28 * 86_400_000;
 export interface BotRepositoriesDeps {
   readonly peaches: PeachRepository;
   readonly crates: CrateRepository;
-  readonly seasons: SeasonRepository;
   readonly logs: WorkoutLogRepository;
   readonly trainer: BotTrainer;
-  readonly windows: RoundWindowService;
-  readonly scoring: ScoringService;
   readonly clock: () => Date;
 }
 
 /**
  * Makes a Crate's bots read like any other crate-mate: their profiles come
- * back from the Peach repository, their finished workouts from the Crate's
- * shared logs (and so its activity, its exercises and every matchup) and
- * their plans' worth from its commitments. Nothing about a bot is stored
- * but its entry on the Crate; the rest is worked out by {@link BotTrainer}
- * as it's read, so every device sees the same bots doing the same things.
+ * back from the Peach repository and their finished workouts from the
+ * Crate's shared logs (and so its activity, its exercises and every
+ * matchup). Nothing about a bot is stored but its entry on the Crate; the
+ * rest is worked out by {@link BotTrainer} as it's read, so every device
+ * sees the same bots doing the same things.
  *
  * Writes pass straight through: a bot never writes anything.
  */
 export function withBots(deps: BotRepositoriesDeps): {
   peaches: PeachRepository;
-  seasons: SeasonRepository;
   logs: WorkoutLogRepository;
 } {
-  const { peaches, crates, seasons, logs, trainer, windows, scoring, clock } = deps;
+  const { peaches, crates, logs, trainer, clock } = deps;
 
   /** The Crate and its bots, or null when it has none. */
   const botsOf = async (crateId: string): Promise<{ crate: Crate; bots: CrateBot[] } | null> => {
@@ -103,36 +83,6 @@ export function withBots(deps: BotRepositoriesDeps): {
     },
   });
 
-  const seasonRepository = decorate<SeasonRepository>(seasons, {
-    async getCommitment(seasonId, roundId, peachId) {
-      if (!isBotId(peachId)) return seasons.getCommitment(seasonId, roundId, peachId);
-      const [season, round] = await Promise.all([
-        seasons.getById(seasonId),
-        seasons.getRound(roundId),
-      ]);
-      const crate = season && (await crates.getById(season.crateId));
-      const bot = crate && findBot(crate, peachId);
-      if (!season || !round || !crate || !bot || round.seasonId !== season.id) return null;
-      const locksAt = windows.windowFor(round, crate).opensAt;
-      // Like a Peach, a bot commits before the week starts, at most a week
-      // ahead, and only to a Season it could have planned for.
-      if (locksAt.getTime() - clock().getTime() > COMMITMENT_OPENS_MS) return null;
-      if (season.createdAt >= locksAt || bot.addedAt >= locksAt) return null;
-      if (!isActiveBot(bot, locksAt)) return null;
-      const plan = trainer.plan(bot, round.weekStart);
-      const points = scoring.scorePlan(plannedEntries(plan), season.rules.weights).total;
-      const commitment: Commitment = {
-        seasonId,
-        roundId,
-        peachId,
-        points: Math.min(MAX_COMMITMENT, points),
-        locksAt,
-        updatedAt: bot.addedAt,
-      };
-      return commitment;
-    },
-  });
-
   const logRepository = decorate<WorkoutLogRepository>(logs, {
     async getShared(crateId, logId) {
       const parsed = parseBotLogId(logId);
@@ -173,7 +123,7 @@ export function withBots(deps: BotRepositoriesDeps): {
     },
   });
 
-  return { peaches: peachRepository, seasons: seasonRepository, logs: logRepository };
+  return { peaches: peachRepository, logs: logRepository };
 }
 
 function newestFirst(logs: WorkoutLog[]): WorkoutLog[] {

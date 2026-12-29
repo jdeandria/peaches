@@ -101,35 +101,20 @@ describe('VotePage', () => {
     );
   });
 
-  it('votes on the plan bonus and penalty', async () => {
+  it('votes on what each kind of training is worth, and nothing else', async () => {
     const warriors = await crate('Weekend Warriors');
     const { f, el } = await render(warriors.id);
-    const headings = Array.from(el.querySelectorAll('h2')).map(text);
-    expect(headings).toContain('Plans');
-    expect(text(el)).toContain('For each rule, the middle vote wins.');
     // Voting is the screen's one action, pinned at the bottom like every editing screen's.
     expect(el.querySelector('.bottom-bar button.save')).not.toBeNull();
-    // The middle votes: 25% bonus (25, 25, 50) and 50% penalty (50, 50, 75).
-    const rules = () =>
-      Array.from(el.querySelectorAll('.category .what'))
-        .slice(-2)
-        .map((w) => Array.from(w.children).map(text));
-    expect(rules()).toEqual([
-      ['Plan bonus', 'Hitting your plan earns 25% of it on top', 'Crate 25%'],
-      ['Shortfall penalty', 'Every point you fall short costs 50% of a point', 'Crate 50%'],
-    ]);
-
-    button(el, 'More: Plan bonus').click();
-    button(el, 'Less: Shortfall penalty').click();
+    expect(Array.from(el.querySelectorAll('h2')).map(text)).not.toContain('Plans');
+    button(el, 'Even split').click();
     await stable(f);
-    expect(text(el)).toContain('Hitting your plan earns 30% of it on top');
-    expect(text(el)).toContain('costs 45% of a point');
     button(el, 'Cast my vote').click();
     await stable(f);
     const ballots = await backend.container.votingService.ballotsOf(warriors.id);
-    expect(ballots.find((b) => b.peachId === DEMO_PEACH_ID)?.rules.plan).toEqual({
-      bonus: 30,
-      penalty: 45,
-    });
+    const mine = ballots.find((b) => b.peachId === DEMO_PEACH_ID)!;
+    // A ballot is the six weights, adding up to the whole budget.
+    expect(Object.keys(mine.rules)).toEqual(['weights']);
+    expect(Object.values(mine.rules.weights).reduce((a, b) => a + b, 0)).toBe(100);
   });
 });

@@ -194,7 +194,7 @@ export class EditSeasonDialog {
         now: this.state.now(),
       }),
     );
-    // Opens a week it now starts with, and commits plans to its new weeks.
+    // Opens a week it now starts with.
     if (season) await this.state.syncSeasons();
     this.busy.set(false);
     if (season) this.ref.close(season);

@@ -16,8 +16,6 @@ describe('Shell', () => {
   it('maps URLs to destinations', () => {
     const router = TestBed.inject(Router);
     expect(activeDestination(router, '/')).toBe(0);
-    expect(activeDestination(router, '/plan/2026-10-19/new')).toBe(0);
-    expect(activeDestination(router, '/log?mode=log')).toBe(0);
     expect(activeDestination(router, '/log/l1')).toBe(0);
     expect(activeDestination(router, '/crates')).toBe(1);
     expect(activeDestination(router, '/crates/c1?view=activity')).toBe(1);
@@ -34,7 +32,7 @@ describe('Shell', () => {
     const nav = el.querySelector('nav[aria-label="Main"]')!;
     const links = Array.from(nav.querySelectorAll('a'));
     expect(links.map((a) => a.querySelector('.label')?.textContent)).toEqual([
-      'Plan',
+      'Workout',
       'Crates',
       'You',
     ]);

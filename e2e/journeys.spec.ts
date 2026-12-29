@@ -17,49 +17,84 @@ function nav(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('link', { name });
 }
 
-test('core journey: plan against your opponent, launch a workout, see it score', async ({
-  page,
-}) => {
-  await openApp(page);
-  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
-  // How the week is going sits under the title, as every tab's context line does.
-  await expect(page.getByText('Oct 12 – 18 · 1 of 4 done')).toBeVisible();
-
-  // Next week: Cho has planned and I haven't, so the strip says how far behind I am.
-  await page.getByRole('radio', { name: 'Next week' }).click();
-  await expect(page.getByText(/^Plan [\d.]+ more to match Cho$/)).toBeVisible();
-
-  // Plan a run on Tuesday, right on the Plan: pick it, no numbers asked.
-  await page.getByRole('button', { name: 'Plan a workout on Tue, Oct 20' }).click();
+/** Starts a workout from the idle Workout tab with `search`'s first match as its first exercise. */
+async function startWorkout(page: Page, search: string, match: RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Start workout' }).click();
   const picker = page.getByRole('dialog');
-  await picker.getByRole('searchbox').fill('run');
+  await expect(picker.getByRole('heading', { name: 'First exercise' })).toBeVisible();
+  await picker.getByRole('searchbox').fill(search);
+  await picker.getByRole('button', { name: match }).first().click();
+}
+
+test('core journey: log a workout a set at a time, finish it, see it score', async ({ page }) => {
+  await openApp(page);
+  await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ready when you are' })).toBeVisible();
+  // Nothing to set up first: pick an exercise and the workout is on.
+  await startWorkout(page, 'run', /^Run\b/);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByRole('timer', { name: 'Session time' })).toBeVisible();
+  const timeline = page.getByRole('list', { name: 'Exercises, in order' });
+  await expect(timeline.getByRole('heading', { name: 'Run' })).toBeVisible();
+  // Nothing to finish until something's done.
+  await expect(page.getByRole('button', { name: 'Finish' })).toBeDisabled();
+
+  // The first set: its numbers, one tap, and it's on the timeline.
+  const distance = page.getByRole('textbox', { name: 'Distance in km' });
+  await distance.fill('5');
+  await distance.press('Enter');
+  const time = page.getByRole('textbox', { name: 'Time in min' });
+  await time.fill('27:30');
+  await time.press('Enter');
+  await page.getByRole('button', { name: 'Log set 1' }).click();
+  await expect(page.getByRole('button', { name: 'Edit set 1: 5.0 km in 27:30 min' })).toBeVisible();
+
+  // A second exercise, a couple of sets; the numbers carry over.
+  await page.getByRole('button', { name: 'Add exercise' }).click();
+  const picker = page.getByRole('dialog');
+  await picker.getByRole('searchbox').fill('push up');
   await picker
-    .getByRole('button', { name: /^Run\b/ })
+    .getByRole('button', { name: /^Push Up\b/ })
     .first()
     .click();
-  await expect(picker).toBeHidden();
-  await expect(page.getByText('Oct 19 – 25 · 1 workout planned')).toBeVisible();
-  await expect(page.getByRole('slider')).toHaveCount(0);
+  const reps = page.getByRole('textbox', { name: 'Reps' });
+  await reps.fill('12');
+  await reps.press('Enter');
+  await page.getByRole('button', { name: 'Log set 1' }).click();
+  await page.getByRole('button', { name: 'Log set 2' }).click();
+  await expect(page.getByRole('button', { name: /^Edit set \d: 12 reps$/ })).toHaveCount(2);
 
-  // This week: start Wednesday's run from its row, straight into the sets.
-  await page.getByRole('radio', { name: 'This week' }).click();
-  await page.getByRole('button', { name: 'Start workout: Run' }).click();
-  await expect(page.getByRole('heading', { name: 'Run' })).toBeVisible();
-  await page.getByRole('button', { name: 'Done: set 1 of Run' }).click();
-  await expect(page.getByRole('heading', { name: 'Workout complete' })).toBeVisible();
-  await page.getByRole('button', { name: /^Finish/ }).click();
+  // Fix the second: tap it, step it down, save.
+  await page.getByRole('button', { name: 'Edit set 2: 12 reps' }).click();
+  await expect(page.getByText('Editing set 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Less reps' }).click();
+  await page.getByRole('button', { name: 'Save set' }).click();
+  await expect(page.getByRole('button', { name: 'Edit set 2: 11 reps' })).toBeVisible();
+  // And one too many comes off, with a way back.
+  await page.getByRole('button', { name: 'Log set 3' }).click();
+  await page.getByRole('button', { name: 'Edit set 3: 11 reps' }).click();
+  await page.getByRole('button', { name: 'Remove set 3', exact: true }).click();
+  await expect(page.getByText('Removed set 3 of Push Up.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit set 3/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByText('Workout logged. Nice work.')).toBeVisible();
-  // Back on the Plan, the day shows it done.
-  await expect(page.getByText('Oct 12 – 18 · 2 of 4 done')).toBeVisible();
+  // It opens as a finished workout: the same timeline, still editable.
+  await expect(page.getByRole('heading', { name: 'Mon, Oct 12', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit set 2: 11 reps' })).toBeVisible();
+  // The Workout tab is ready for the next one, with this one under Recent.
+  await nav(page, 'Workout').click();
+  await expect(page.getByRole('button', { name: 'Start workout' })).toBeVisible();
+  await expect(page.getByText('2 exercises · 3 sets').first()).toBeVisible();
 
-  // It counts in this week's matchup, line by line, plans included.
+  // It counts in this week's matchup.
   await nav(page, 'Crates').click();
   await expect(page.getByRole('heading', { name: 'Weekend Warriors', level: 1 })).toBeVisible();
   await page.getByRole('link', { name: /View matchup/ }).click();
   await expect(page.getByRole('heading', { name: 'You vs Cho' })).toBeVisible();
-  // The same matchup card as on the Plan and the Crate, then how the score adds up.
   await expect(page.getByText('Ends in 6 d')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'How the score adds up' })).toBeVisible();
+  await expect(page.getByText('2 workouts', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Points by category' })).toBeVisible();
 
   // Vote on the Crate's rules.
   await nav(page, 'Crates').click();
@@ -67,31 +102,23 @@ test('core journey: plan against your opponent, launch a workout, see it score',
   await expect(page.getByRole('columnheader', { name: 'W-L-T' })).toBeVisible();
   await page.getByRole('link', { name: /What each workout is worth/ }).click();
   await page.getByRole('button', { name: 'Even split' }).click();
-  await page.getByRole('button', { name: 'More: Shortfall penalty' }).click();
   await page.getByRole('button', { name: 'Cast my vote' }).click();
   await expect(page.getByText('Vote saved. It counts from the next Season.')).toBeVisible();
 });
 
-test('make up an exercise, add it for today and start it; crate-mates see it came from you', async ({
-  page,
-}) => {
+test('make up an exercise and log it; crate-mates see it came from you', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Plan a workout on Mon, Oct 12' }).click();
+  await page.getByRole('button', { name: 'Start workout' }).click();
   const picker = page.getByRole('dialog');
   await picker.getByRole('searchbox').fill('Rucking');
   await picker.getByRole('button', { name: /Create “Rucking”/ }).click();
   await picker.getByRole('button', { name: /Reps with weight/ }).click();
-  // On today's plan, open, with a play button to start it.
-  await page.getByRole('button', { name: 'Start Rucking' }).click();
+  await expect(page.getByRole('list', { name: 'Exercises, in order' })).toContainText('Rucking');
   for (let set = 1; set <= 3; set++) {
-    await page.getByRole('button', { name: `Done: set ${set} of Rucking` }).click();
-    if (set < 3) await page.getByRole('button', { name: 'Skip rest' }).click();
+    await page.getByRole('button', { name: `Log set ${set}` }).click();
   }
-  await page.getByRole('button', { name: /^Finish/ }).click();
+  await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByText('Workout logged. Nice work.')).toBeVisible();
-
-  // It's on today's plan, done.
-  await expect(page.getByText('Oct 12 – 18 · 2 of 5 done')).toBeVisible();
 
   await nav(page, 'Crates').click();
   await page.getByRole('radio', { name: 'Activity' }).click();
@@ -99,68 +126,38 @@ test('make up an exercise, add it for today and start it; crate-mates see it cam
   await expect(rucking).toContainText('From you');
 });
 
-test('every workout starts from the plan', async ({ page }) => {
-  await openApp(page, '/log');
-  await expect(page.getByRole('heading', { name: 'Nothing under way' })).toBeVisible();
-  // The Plan tab is the one way there.
-  await nav(page, 'Plan').click();
-  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
-});
-
-test('plan a routine, launch it and tick it off, resting between sets', async ({ page }) => {
+test('a workout under way waits for you, and can be discarded', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Plan a workout on Tue, Oct 13' }).click();
-  // One tap fills the day's workout from the routine.
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: /^Swing day/ })
-    .click();
-  await expect(page.getByText('2 exercises · 6 sets')).toBeVisible();
-  await page.getByRole('button', { name: 'Start Kettlebell Swing' }).click();
-  await expect(page.getByText('Set 1 of 3', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^Done: set 1/ }).click();
-  await expect(page.getByRole('timer')).toBeVisible();
-  await page.getByRole('button', { name: 'Skip rest' }).click();
-  await expect(page.getByText('Set 2 of 3', { exact: true })).toBeVisible();
-  // The Plan shows how far along it is; the row's play carries on where it left off.
-  await page.getByRole('button', { name: 'Back to plan' }).click();
-  await expect(page.getByText('In progress · 1 of 6 sets')).toBeVisible();
-  await expect(page.getByText('1/3')).toBeVisible();
-  await page.getByRole('button', { name: 'Continue workout: Swing day' }).click();
-  await expect(page.getByText('Set 2 of 3', { exact: true })).toBeVisible();
+  await startWorkout(page, 'push up', /^Push Up\b/);
+  await page.getByRole('button', { name: 'Log set 1' }).click();
+  await expect(page.getByRole('button', { name: /^Edit set 1/ })).toBeVisible();
+  // Resting shows on the timeline until the next set.
+  await expect(
+    page.getByRole('listitem').filter({ hasText: /^\s*Resting · \d+:\d\d\s*$/ }),
+  ).toBeVisible();
+
+  // Elsewhere it's marked in progress, and opens back on the Workout tab.
+  await nav(page, 'You').click();
+  await page.getByRole('radio', { name: 'History' }).click();
+  await page.getByRole('link', { name: /In progress/ }).click();
+  await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Discard workout' }).click();
+  await expect(page.getByRole('button', { name: 'Start workout' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible();
 });
 
 test('the exercise picker only scrolls up and down', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('radio', { name: 'Next week' }).click();
-  await page.getByRole('button', { name: 'Plan a workout on Tue, Oct 20' }).click();
+  await page.getByRole('button', { name: 'Start workout' }).click();
   const picker = page.getByRole('dialog');
-  // A routine's delete button fits beside it.
-  await expect(picker.getByRole('button', { name: /^Delete routine/ }).first()).toBeInViewport({
-    ratio: 1,
-  });
   const results = picker.locator('.results');
+  await expect(results.getByRole('button').first()).toBeVisible();
   expect(await results.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   await picker.getByRole('searchbox').fill('w'.repeat(80));
   await expect(picker.getByRole('button', { name: /Create/ })).toBeVisible();
   expect(await results.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
-});
-
-test('repeat this week as next week’s plan, and take a workout off it', async ({ page }) => {
-  await openApp(page, '/?week=next');
-  await page.getByRole('button', { name: 'Repeat this week' }).click();
-  await expect(page.getByText('Planned 4 workouts from the week before.')).toBeVisible();
-  await expect(page.getByText('Oct 19 – 25 · 4 workouts planned')).toBeVisible();
-  // A workout's menu takes it off the plan.
-  await page.locator('pch-workout-card .toggle').first().click();
-  await page
-    .getByRole('button', { name: /^More for/ })
-    .first()
-    .click();
-  await page.getByRole('menuitem', { name: 'Take off the plan' }).click();
-  await expect(page.getByText('Oct 19 – 25 · 3 workouts planned')).toBeVisible();
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText('Oct 19 – 25 · 4 workouts planned')).toBeVisible();
 });
 
 test('dispute a crate-mate’s numbers and vote on them', async ({ page }) => {
@@ -182,8 +179,9 @@ test('dispute a crate-mate’s numbers and vote on them', async ({ page }) => {
   await expect(page.getByText('Disputed. Your crate-mates can now vote.')).toBeVisible();
 });
 
-test('edit a finished workout’s time', async ({ page }) => {
-  await openApp(page, '/you?view=history');
+test('edit a finished workout: its time, and a set after the fact', async ({ page }) => {
+  await openApp(page);
+  // The latest workouts are a tap away from the Workout tab.
   await page.locator('a[pch-list-row][href^="/log/"]').first().click();
   await page.getByRole('button', { name: 'Edit details' }).click();
   const dialog = page.getByRole('dialog');
@@ -191,21 +189,25 @@ test('edit a finished workout’s time', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Workout updated.')).toBeVisible();
   await expect(page.getByText('1:15:00')).toBeVisible();
+
+  // Nothing is being edited until a set is tapped.
+  await expect(page.getByRole('button', { name: 'Save set' })).toHaveCount(0);
+  await page
+    .getByRole('button', { name: /^Edit set 1:/ })
+    .first()
+    .click();
+  await expect(page.getByText('Editing set 1')).toBeVisible();
+  await page.getByRole('button', { name: 'More reps' }).click();
+  await page.getByRole('button', { name: 'Save set' }).click();
+  await expect(page.getByRole('button', { name: 'Save set' })).toHaveCount(0);
 });
 
-test('You shows the seeded Peach, saves a location and switches units', async ({ page }) => {
+test('You shows the seeded Peach and switches units', async ({ page }) => {
   await openApp(page);
   await nav(page, 'You').click();
   await expect(page.getByRole('heading', { name: 'You', level: 1 })).toBeVisible();
   await expect(page.getByText('2 Crates')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Plan kept' })).toBeVisible();
-
-  await page.getByRole('radio', { name: 'Gear' }).click();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Home' }).click();
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText(/Dumbbells/).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workouts per week' })).toBeVisible();
 
   await page.getByRole('radio', { name: 'Settings' }).click();
   const imperial = page.getByRole('radio', { name: 'Imperial' });
@@ -257,7 +259,7 @@ test('alone in a Crate, add bots and play a Season against them', async ({ page 
   await dialog.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByText('Bot · Strong runner')).toBeVisible();
 
-  // The Season plays them: next week, I'm up against Sprocket's plan.
+  // The Season plays them: next week, I'm up against Sprocket.
   await page.getByRole('radio', { name: 'Season' }).click();
   await page.getByRole('button', { name: 'Season' }).click();
   dialog = page.getByRole('dialog');
@@ -323,7 +325,7 @@ test('signs out from You → Settings, and back in', async ({ page }) => {
   await page.getByRole('button', { name: /Sign out/ }).click();
   await expect(page).toHaveURL(/\/sign-in/);
   await page.getByRole('button', { name: 'Continue with Google' }).click();
-  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
 });
 
 test('signed-out demo signs in from the sign-in page', async ({ page }) => {
@@ -334,7 +336,7 @@ test('signed-out demo signs in from the sign-in page', async ({ page }) => {
   await expect(splash.getByRole('heading', { name: 'Peaches', level: 1 })).toBeVisible();
   await expect(splash.getByText('Stevie')).toBeVisible();
   await page.getByRole('button', { name: 'Continue with Google' }).click();
-  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
 });
 
 test('offers to install where the browser has no install prompt (iPhone)', async ({ browser }) => {
@@ -361,7 +363,7 @@ test('offers to install where the browser has no install prompt (iPhone)', async
 
   // Once in the app it is suggested one time, and stays in Settings.
   await page.getByRole('button', { name: 'Continue with Google' }).click();
-  await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
   await expect(page.getByText('Install Peaches to open it like any other app.')).toBeVisible();
   await page.goto('/you?view=settings');
   await expect(page.getByRole('button', { name: /Install app/ })).toBeVisible();
@@ -376,13 +378,17 @@ test('deep links work on a fresh load, old tabs included', async ({ page }) => {
   await expect(page).toHaveURL(/\/you$/);
   await page.goto('/compete');
   await expect(page.getByRole('heading', { name: 'Weekend Warriors', level: 1 })).toBeVisible();
+  // The Plan tab is the Workout tab now.
+  await page.goto('/plan');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
 });
 
 test.describe('progressive web app', () => {
   test('is installable and keeps working offline', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'service worker checks run in Chromium');
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
 
     const manifest = await page.evaluate(async () => {
       const href = document.querySelector('link[rel=manifest]')?.getAttribute('href');
@@ -402,7 +408,7 @@ test.describe('progressive web app', () => {
 
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
     await nav(page, 'You').click();
     await expect(page.getByRole('heading', { name: 'You', level: 1 })).toBeVisible();
   });
@@ -411,18 +417,10 @@ test.describe('progressive web app', () => {
 test('every icon renders as a glyph from the subset font', async ({ page }) => {
   // A name missing from src/assets/fonts/icons.json falls back to its text
   // ("inventory_2"), which is far wider than one glyph.
-  const pages = [
-    '/',
-    '/?week=next',
-    '/log',
-    '/you',
-    '/you?view=history',
-    '/you?view=equipment',
-    '/you?view=settings',
-  ];
+  const pages = ['/', '/you', '/you?view=history', '/you?view=settings'];
   await openApp(page, '/crates');
   await page.getByRole('link', { name: /View matchup/ }).click();
-  await expect(page.getByRole('heading', { name: 'How the score adds up' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Points by category' })).toBeVisible();
   const check = async (where: string) => {
     await page.evaluate(() => document.fonts.ready);
     // A chevron turning mid-transition measures wider than it is.
@@ -462,9 +460,13 @@ test('every icon renders as a glyph from the subset font', async ({ page }) => {
     await expect(page.locator('h1').first()).toBeVisible();
     await check(path);
   }
-  // An open workout: play buttons and its menu.
+  // A workout under way: the timeline, its composer, and a set being changed.
   await page.goto('/');
-  await page.locator('pch-workout-card .toggle').last().click();
-  await expect(page.getByRole('button', { name: /^Start / }).first()).toBeVisible();
-  await check('an open workout');
+  await startWorkout(page, 'push up', /^Push Up\b/);
+  await page.getByRole('button', { name: 'Log set 1' }).click();
+  await expect(page.getByRole('button', { name: /^Edit set 1/ })).toBeVisible();
+  await check('a workout under way');
+  await page.getByRole('button', { name: /^Edit set 1/ }).click();
+  await expect(page.getByText('Editing set 1')).toBeVisible();
+  await check('a set being changed');
 });

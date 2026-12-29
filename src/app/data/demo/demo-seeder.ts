@@ -1,5 +1,5 @@
 import { AppContainer } from '../../application/app-container';
-import { addDays, LocalDate, startOfWeek } from '../../domain/core/local-date';
+import { addDays, daysBetween, LocalDate, startOfWeek } from '../../domain/core/local-date';
 import { SeededRandom } from '../../domain/core/random';
 import { stableHash } from '../../domain/core/stable-hash';
 import { Exercise, takesLoad } from '../../domain/exercises/exercise';
@@ -10,10 +10,8 @@ import {
 } from '../../domain/exercises/loggable';
 import { Equipment } from '../../domain/exercises/taxonomy';
 import { peach, Peach } from '../../domain/models/peach';
-import { categoryWeights, PlanRules } from '../../domain/models/scoring';
-import { Season } from '../../domain/models/season';
-import { PLANNED_NAME_MAX, upsertWorkout } from '../../domain/models/week-plan';
-import { entryOf, ExerciseLogEntry, SetLog, setLog } from '../../domain/models/workout-log';
+import { categoryWeights } from '../../domain/models/scoring';
+import { entryOf, SetLog, setLog } from '../../domain/models/workout-log';
 
 /** The demo user's Peach id. */
 export const DEMO_PEACH_ID = 'me';
@@ -48,8 +46,8 @@ const SESSIONS: Readonly<Record<Style, readonly (readonly string[])[]>> = {
   rider: [['outdoor-cycling'], ['row-steady', 'bw-push-up'], ['outdoor-cycling']],
 };
 
-/** The days of the week (0 = Monday) each style plans to train. */
-const PLAN_DAYS: Readonly<Record<Style, readonly number[]>> = {
+/** The days of the week (0 = Monday) each style trains. */
+const TRAINING_DAYS: Readonly<Record<Style, readonly number[]>> = {
   runner: [0, 2, 4, 5],
   lifter: [0, 1, 3, 4],
   mixed: [0, 2, 4, 5],
@@ -115,12 +113,11 @@ export class DemoSeeder {
       crateId: string,
       peachId: string,
       weights: Parameters<typeof categoryWeights>[0],
-      plan: PlanRules = { bonus: 25, penalty: 50 },
     ) =>
       app.votingService.castBallot(
         crateId,
         peachId,
-        { weights: categoryWeights(weights), plan },
+        { weights: categoryWeights(weights) },
         created,
       );
     await vote(crate.id, 'ada', {
@@ -130,18 +127,8 @@ export class DemoSeeder {
       reps: 15,
       activeMinutes: 25,
     });
-    await vote(
-      crate.id,
-      'ben',
-      { weightMoved: 45, reps: 25, runWalk: 10, activeMinutes: 20 },
-      { bonus: 50, penalty: 50 },
-    );
-    await vote(
-      crate.id,
-      'dev',
-      { reps: 40, runWalk: 20, weightMoved: 10, activeMinutes: 30 },
-      { bonus: 25, penalty: 75 },
-    );
+    await vote(crate.id, 'ben', { weightMoved: 45, reps: 25, runWalk: 10, activeMinutes: 20 });
+    await vote(crate.id, 'dev', { reps: 40, runWalk: 20, weightMoved: 10, activeMinutes: 30 });
     await vote(second.id, DEMO_PEACH_ID, { weightMoved: 60, reps: 30, activeMinutes: 10 });
 
     // Season: started two weeks ago, six weeks long, so two weeks are
@@ -154,10 +141,8 @@ export class DemoSeeder {
       now: created,
     });
 
-    await this.plan(season, now, timeZone);
-
-    // Everyone does most of what they planned, up to now. Ada made up a
-    // loop of her own, which the Crate sees as hers.
+    // Everyone trains on their usual days, most of the time, up to now. Ada
+    // made up a loop of her own, which the Crate sees as hers.
     const random = new SeededRandom(2026);
     const hillLoop = customExercise({
       id: 'reservoir-loop',
@@ -167,24 +152,19 @@ export class DemoSeeder {
     });
     const custom = new Map([[hillLoop.id, hillLoop]]);
     for (const p of roster) {
+      const style = STYLES[p.id];
+      const sessions = SESSIONS[style];
       for (let day = addDays(thisWeek, -14); day <= today; day = addDays(day, 1)) {
         const at = new Date(app.zone.startOfDay(day, timeZone).getTime() + 7 * MS_PER_HOUR);
         if (at > now) continue;
         const weekIndex = day < thisWeek ? 0 : 1;
-        const plan = await app.plans.get(p.id, startOfWeek(day));
-        const planned = plan?.workouts.find((w) => w.day === day);
-        if (!plan || !planned) continue;
+        const session = TRAINING_DAYS[style].indexOf(daysBetween(startOfWeek(day), day));
+        if (session < 0) continue;
         // Ada never misses her first run of the week: it's her own loop.
-        const loop = p.id === 'ada' && planned === plan.workouts[0];
+        const loop = p.id === 'ada' && session === 0;
         if (!loop && random.nextDouble() < 0.2) continue;
-        const ids = loop ? [hillLoop.id] : planned.exercises.map((e) => e.exerciseId);
-        const logId = await this.logSession(p.id, ids, custom, random, at, weekIndex);
-        await app.plans.save(
-          upsertWorkout((await app.plans.get(p.id, plan.weekStart)) ?? plan, {
-            ...planned,
-            logId,
-          }),
-        );
+        const ids = loop ? [hillLoop.id] : sessions[session % sessions.length];
+        await this.logSession(p.id, ids, custom, random, at, weekIndex);
       }
     }
 
@@ -198,75 +178,6 @@ export class DemoSeeder {
       startWeek: addDays(thisWeek, 7),
       weeks: 4,
       now: created,
-    });
-    // Next week's plans count in the new Season too.
-    for (const p of roster) await app.planService.syncCommitments(p.id, now);
-
-    await this.routines(created);
-  }
-
-  /** Two routines you saved, so planning a session can start from one. */
-  private async routines(at: Date): Promise<void> {
-    const { app } = this;
-    const plan = (ids: readonly string[]) => this.plannedSession(ids, DEMO_PEACH_ID);
-    await app.routineService.create(
-      DEMO_PEACH_ID,
-      'Full body',
-      plan(['db-goblet-squat', 'db-bench-press', 'db-bent-over-row', 'bw-forearm-plank']),
-      at,
-    );
-    await app.routineService.create(
-      DEMO_PEACH_ID,
-      'Swing day',
-      plan(['kb-swing', 'bw-push-up']),
-      at,
-    );
-  }
-
-  /**
-   * Everyone planned each week so far the day before it started, in their
-   * own style. For next week everyone but you has planned already, so you
-   * see what you're up against and have a week to plan.
-   */
-  private async plan(season: Season, now: Date, timeZone: string): Promise<void> {
-    const { app } = this;
-    const rounds = await app.seasons.roundsOf(season.id);
-    const thisWeek = startOfWeek(app.zone.dateOf(now, timeZone));
-    for (const round of rounds.filter((r) => r.weekStart <= addDays(thisWeek, 7))) {
-      const dayBefore = new Date(
-        app.zone.startOfDay(round.weekStart, timeZone).getTime() - MS_PER_DAY,
-      );
-      const at = dayBefore < now ? dayBefore : now;
-      for (const peachId of season.participantIds) {
-        if (round.weekStart > thisWeek && peachId === DEMO_PEACH_ID) continue;
-        const style = STYLES[peachId];
-        const sessions = SESSIONS[style];
-        for (const [i, offset] of PLAN_DAYS[style].entries()) {
-          const ids = sessions[i % sessions.length];
-          await app.planService.saveWorkout({
-            peachId,
-            weekStart: round.weekStart,
-            workout: {
-              day: addDays(round.weekStart, offset),
-              name: sessionName(ids, this.app),
-              locationId: null,
-              exercises: this.plannedSession(ids, peachId),
-            },
-            now: at,
-          });
-        }
-      }
-    }
-  }
-
-  /** What a session of these exercises looks like, as a plan. */
-  private plannedSession(ids: readonly string[], peachId: string): ExerciseLogEntry[] {
-    return ids.flatMap((id) => {
-      const e = this.app.catalog.byId(id);
-      if (!e) return [];
-      const loadKg = takesLoad(e) ? workingWeightKg(e, peachId, 1) : null;
-      const exercise = loggableFromCatalog(e);
-      return [entryOf(exercise, { sets: plausibleSets(exercise, 1, loadKg) })];
     });
   }
 
@@ -297,7 +208,7 @@ export class DemoSeeder {
     random: SeededRandom,
     at: Date,
     weekIndex: number,
-  ): Promise<string> {
+  ): Promise<void> {
     const { app } = this;
     const log = await app.loggingService.startLog(peachId, at);
     for (const id of exerciseIds) {
@@ -319,15 +230,7 @@ export class DemoSeeder {
     }
     const minutes = 30 + random.nextInt(4) * 10;
     await app.loggingService.submit(log.id, new Date(at.getTime() + minutes * MS_PER_MINUTE));
-    return log.id;
   }
-}
-
-/** "Back Squat & Bench Press", "Run": a plan's name from its exercises. */
-function sessionName(ids: readonly string[], app: AppContainer): string {
-  const names = ids.map((id) => app.catalog.byId(id)?.name ?? 'Workout');
-  const name = names.length <= 2 ? names.join(' & ') : `${names[0]} & more`;
-  return name.length <= PLANNED_NAME_MAX ? name : `${names[0]} & more`;
 }
 
 /** A few sets of what a Peach might do: a steady effort for cardio, sets for the rest. */

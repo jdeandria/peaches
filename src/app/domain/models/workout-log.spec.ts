@@ -1,24 +1,22 @@
 import {
-  doneCount,
+  addEntry,
+  addSet,
   elapsedSeconds,
   entryFor,
+  entryToJson,
   exerciseLogEntry,
-  hasStarted,
-  logPlannedSet,
-  nextPlannedSet,
+  lastSetAt,
   pauseTimer,
-  planCoveringEntries,
-  plannedFor,
-  planProgress,
-  removePlanned,
-  reorderPlan,
+  removeSet,
+  replaceSet,
   resumeTimer,
   setLog,
-  skipPlannedSet,
-  startSession,
-  unlogLastSet,
-  upsertPlanned,
+  setNumbersToJson,
+  totalSets,
+  withoutEmptyEntries,
   workoutLog,
+  workoutLogFromJson,
+  workoutLogToJson,
 } from './workout-log';
 
 describe('the workout clock', () => {
@@ -53,111 +51,105 @@ describe('entries say how they are logged', () => {
   });
 });
 
-describe('a session plan', () => {
+describe('a workout, a set at a time', () => {
   const t = (seconds: number) => new Date(Date.UTC(2026, 9, 10, 9) + seconds * 1000);
-  const squat = (...reps: number[]) =>
-    exerciseLogEntry({
-      exerciseId: 'squat',
-      exerciseName: 'Squat',
-      sets: reps.map((r) => setLog({ reps: r, loadKg: 60 })),
-    });
+  const squat = exerciseLogEntry({
+    exerciseId: 'squat',
+    exerciseName: 'Squat',
+    track: 'reps',
+    takesLoad: true,
+    sets: [],
+  });
   const plank = exerciseLogEntry({
     exerciseId: 'plank',
     exerciseName: 'Plank',
-    sets: [setLog({ seconds: 45 })],
+    track: 'time',
+    sets: [],
   });
-  const planned = workoutLog({
-    id: 'l',
-    peachId: 'p',
-    startedAt: t(0),
-    plan: [squat(5, 5), plank],
-  });
+  const empty = workoutLog({ id: 'l', peachId: 'p', startedAt: t(0) });
+  const started = addEntry(addEntry(empty, squat), plank);
 
-  it('starts when the workout starts, and only then', () => {
-    expect(hasStarted(planned)).toBe(false);
-    const started = startSession(planned, t(300));
-    expect(started).toMatchObject({ startedAt: t(300), timerStartedAt: t(300) });
-    expect(hasStarted(started)).toBe(true);
-    // Starting again only resumes: the start time stays.
-    const paused = pauseTimer(started, t(360));
-    expect(startSession(paused, t(900))).toMatchObject({
-      startedAt: t(300),
-      timerStartedAt: t(900),
-    });
-  });
-
-  it('works through the planned sets in order', () => {
-    expect(nextPlannedSet(planned)).toEqual({ exercise: planned.plan[0], index: 0 });
-    let log = logPlannedSet(planned, 'squat', setLog({ reps: 6, loadKg: 60 }));
-    expect(nextPlannedSet(log)?.index).toBe(1);
-    expect(planProgress(log)).toEqual({ done: 1, total: 3 });
-    // What was done is recorded as done, however it differs from the plan.
-    expect(entryFor(log, 'squat')?.sets).toEqual([setLog({ reps: 6, loadKg: 60 })]);
-    expect(entryFor(log, 'squat')?.exerciseName).toBe('Squat');
-    log = logPlannedSet(log, 'squat', setLog({ reps: 5, loadKg: 60 }));
-    expect(nextPlannedSet(log)?.exercise.exerciseId).toBe('plank');
-    log = logPlannedSet(log, 'plank', setLog({ seconds: 50 }));
-    expect(nextPlannedSet(log)).toBeNull();
-    expect(planProgress(log)).toEqual({ done: 3, total: 3 });
-  });
-
-  it('a new working weight carries to the sets still to come at the old one', () => {
-    const plan = exerciseLogEntry({
-      exerciseId: 'squat',
-      exerciseName: 'Squat',
-      sets: [60, 60, 70, 60].map((loadKg) => setLog({ reps: 5, loadKg })),
-    });
-    const log = workoutLog({ id: 'l', peachId: 'p', startedAt: t(0), plan: [plan] });
-    const heavier = logPlannedSet(log, 'squat', setLog({ reps: 5, loadKg: 62.5 }));
-    expect(plannedFor(heavier, 'squat')?.sets.map((s) => s.loadKg)).toEqual([60, 62.5, 70, 62.5]);
-    // Same weight as planned: the plan stays as it was.
-    const asPlanned = logPlannedSet(log, 'squat', setLog({ reps: 4, loadKg: 60 }));
-    expect(asPlanned.plan).toBe(log.plan);
-    // Bodyweight exercises have no working weight to carry.
-    const plankPlan = { ...plank, sets: [setLog({ seconds: 45 }), setLog({ seconds: 45 })] };
-    const timed = workoutLog({ id: 'l', peachId: 'p', startedAt: t(0), plan: [plankPlan] });
-    expect(logPlannedSet(timed, 'plank', setLog({ seconds: 50 })).plan).toBe(timed.plan);
-  });
-
-  it('skips and takes back sets', () => {
-    let log = skipPlannedSet(planned, 'squat');
-    expect(plannedFor(log, 'squat')?.sets).toHaveLength(1);
-    log = skipPlannedSet(log, 'squat');
-    // Nothing left of it, so it leaves the plan.
-    expect(plannedFor(log, 'squat')).toBeUndefined();
-
-    log = logPlannedSet(planned, 'squat', setLog({ reps: 5, loadKg: 60 }));
-    log = logPlannedSet(log, 'squat', setLog({ reps: 4, loadKg: 60 }));
-    log = unlogLastSet(log, 'squat');
-    expect(doneCount(log, 'squat')).toBe(1);
-    log = unlogLastSet(log, 'squat');
-    expect(entryFor(log, 'squat')).toBeUndefined();
-  });
-
-  it('keeps one list: logged exercises join the plan, and plans can be edited', () => {
-    const logged = workoutLog({ id: 'l', peachId: 'p', startedAt: t(0), entries: [plank] });
-    expect(planCoveringEntries(logged).plan).toEqual([plank]);
-    expect(planCoveringEntries(planned)).toBe(planned);
-    const changed = upsertPlanned(planned, squat(8, 8, 8));
-    expect(changed.plan.map((e) => e.sets.length)).toEqual([3, 1]);
-    expect(removePlanned(changed, 'squat').plan).toEqual([plank]);
+  it('takes exercises in the order they are added, once each', () => {
+    expect(started.entries.map((e) => e.exerciseId)).toEqual(['squat', 'plank']);
+    // One already there stays as it is, sets and all.
+    const withSet = addSet(started, 'squat', setLog({ reps: 5, loadKg: 60 }));
+    expect(addEntry(withSet, squat)).toBe(withSet);
     // Put back where it was, as Undo does.
-    const back = upsertPlanned(removePlanned(planned, 'squat'), planned.plan[0], 0);
-    expect(back.plan.map((e) => e.exerciseId)).toEqual(['squat', 'plank']);
+    const row = exerciseLogEntry({ exerciseId: 'row', sets: [setLog({ reps: 8 })] });
+    expect(addEntry(started, row, 1).entries.map((e) => e.exerciseId)).toEqual([
+      'squat',
+      'row',
+      'plank',
+    ]);
   });
 
-  it('can be done in another order', () => {
-    const ids = (log: typeof planned) => log.plan.map((e) => e.exerciseId);
-    const swapped = reorderPlan(planned, ['plank', 'squat']);
-    expect(ids(swapped)).toEqual(['plank', 'squat']);
-    // The order decides what's next, even part way through an exercise.
-    const started = logPlannedSet(planned, 'squat', setLog({ reps: 5, loadKg: 60 }));
-    expect(nextPlannedSet(reorderPlan(started, ['plank', 'squat']))).toEqual({
-      exercise: plank,
-      index: 0,
+  it('adds, changes and removes sets', () => {
+    let log = addSet(started, 'squat', setLog({ reps: 5, loadKg: 60, at: t(60) }));
+    log = addSet(log, 'squat', setLog({ reps: 4, loadKg: 60, at: t(240) }));
+    expect(entryFor(log, 'squat')?.sets.map((s) => s.reps)).toEqual([5, 4]);
+    expect(totalSets(log)).toBe(2);
+
+    // A changed set keeps when it was logged.
+    log = replaceSet(log, 'squat', 1, setLog({ reps: 5, loadKg: 62.5 }));
+    expect(entryFor(log, 'squat')?.sets[1]).toEqual({
+      reps: 5,
+      loadKg: 62.5,
+      seconds: null,
+      meters: null,
+      at: t(240),
     });
-    // Unknown ids are ignored; planned ones left out keep their place after.
-    expect(ids(reorderPlan(planned, ['plank', 'nope']))).toEqual(['plank', 'squat']);
-    expect(ids(reorderPlan(planned, []))).toEqual(['squat', 'plank']);
+
+    // A set goes back where it was.
+    const without = removeSet(log, 'squat', 0);
+    expect(entryFor(without, 'squat')?.sets.map((s) => s.reps)).toEqual([5]);
+    const back = addSet(without, 'squat', setLog({ reps: 5, loadKg: 60, at: t(60) }), 0);
+    expect(back).toEqual(log);
+  });
+
+  it('leaves the log alone when the exercise or set is not there', () => {
+    expect(addSet(started, 'nope', setLog({ reps: 5 }))).toBe(started);
+    expect(replaceSet(started, 'squat', 3, setLog({ reps: 5 }))).toBe(started);
+    expect(removeSet(started, 'squat', 0)).toBe(started);
+  });
+
+  it('keeps an exercise with no sets until the workout is finished', () => {
+    const log = addSet(started, 'squat', setLog({ reps: 5, loadKg: 60 }));
+    const emptied = removeSet(log, 'squat', 0);
+    expect(emptied.entries.map((e) => e.exerciseId)).toEqual(['squat', 'plank']);
+    expect(withoutEmptyEntries(log).entries.map((e) => e.exerciseId)).toEqual(['squat']);
+    expect(withoutEmptyEntries(emptied).entries).toEqual([]);
+    // Nothing to drop: the same log.
+    const full = withoutEmptyEntries(log);
+    expect(withoutEmptyEntries(full)).toBe(full);
+  });
+
+  it('knows when the last set was logged', () => {
+    expect(lastSetAt(started)).toBeNull();
+    let log = addSet(started, 'squat', setLog({ reps: 5, at: t(60) }));
+    log = addSet(log, 'plank', setLog({ seconds: 45, at: t(200) }));
+    // An earlier exercise picked up again: its set is the latest.
+    log = addSet(log, 'squat', setLog({ reps: 5, at: t(320) }));
+    expect(lastSetAt(log)).toEqual(t(320));
+    // Sets added afterwards carry no time.
+    expect(lastSetAt(addSet(started, 'squat', setLog({ reps: 5 })))).toBeNull();
+  });
+
+  it('stores when a set was logged only when it has one', () => {
+    let log = addSet(started, 'squat', setLog({ reps: 5, loadKg: 60, at: t(60) }));
+    log = addSet(log, 'squat', setLog({ reps: 5, loadKg: 60 }));
+    const [timed, untimed] = entryToJson(entryFor(log, 'squat')!)['sets'] as Record<
+      string,
+      unknown
+    >[];
+    expect(timed['at']).toBe(t(60).toISOString());
+    expect('at' in untimed).toBe(false);
+    expect(workoutLogFromJson(workoutLogToJson(log))).toEqual(log);
+    // What a dispute is about is the numbers alone.
+    expect(setNumbersToJson(setLog({ reps: 5, loadKg: 60, at: t(60) }))).toEqual({
+      reps: 5,
+      loadKg: 60,
+      seconds: null,
+      meters: null,
+    });
   });
 });

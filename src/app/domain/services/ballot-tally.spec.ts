@@ -1,11 +1,4 @@
-import {
-  categoryWeights,
-  DEFAULT_PLAN_RULES,
-  DEFAULT_RULES,
-  DEFAULT_WEIGHTS,
-  PlanRules,
-  weightsTotal,
-} from '../models/scoring';
+import { categoryWeights, DEFAULT_RULES, DEFAULT_WEIGHTS, weightsTotal } from '../models/scoring';
 import { BallotTally } from './ballot-tally';
 
 describe('BallotTally', () => {
@@ -62,23 +55,15 @@ describe('BallotTally', () => {
 });
 
 describe('BallotTally.rules', () => {
-  const ballot = (plan: Partial<PlanRules>) => ({
-    weights: DEFAULT_WEIGHTS,
-    plan: { ...DEFAULT_PLAN_RULES, ...plan },
-  });
-
   it('uses the defaults with no ballots', () => {
     expect(BallotTally.rules([])).toEqual(DEFAULT_RULES);
   });
 
-  it('each plan rule is the middle vote, the lower one when even', () => {
+  it('is the tally of the ballots’ weights', () => {
     const rules = BallotTally.rules([
-      ballot({ bonus: 10, penalty: 100 }),
-      ballot({ bonus: 60, penalty: 0 }),
-      ballot({ bonus: 20, penalty: 40 }),
+      { weights: categoryWeights({ runWalk: 100 }) },
+      { weights: categoryWeights({ reps: 100 }) },
     ]);
-    expect(rules.plan).toEqual({ bonus: 20, penalty: 40 });
-    const even = BallotTally.rules([ballot({ bonus: 10 }), ballot({ bonus: 40 })]);
-    expect(even.plan.bonus).toBe(10);
+    expect(rules).toEqual({ weights: categoryWeights({ runWalk: 50, reps: 50 }) });
   });
 });

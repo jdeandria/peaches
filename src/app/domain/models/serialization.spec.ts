@@ -23,17 +23,14 @@ import {
   sharedExerciseToJson,
 } from './crate-exercise';
 import { Dispute, disputeFromJson, disputeToJson } from './dispute';
-import { Commitment, commitmentFromJson, commitmentToJson } from './commitment';
 import { peach, peachFromJson, peachToJson } from './peach';
-import { WeekPlan, weekPlanFromJson, weekPlanKey, weekPlanToJson } from './week-plan';
 import {
   addTotals,
   categoryWeights,
-  DEFAULT_PLAN_RULES,
   DEFAULT_RULES,
   DEFAULT_WEIGHTS,
-  planRules,
   rulesFromJson,
+  rulesToJson,
   weightsFromJson,
   weightsToJson,
   weightsTotal,
@@ -94,13 +91,9 @@ describe('model JSON round trips', () => {
       fitnessLevel: 4,
       timeZone: 'Europe/London',
       units: 'imperial',
-      locations: [{ id: 'home', name: 'Home', equipment: ['dumbbell', 'bench'] }],
       createdAt: now,
     });
     expect(peachFromJson(viaJson(peachToJson(p)))).toEqual(p);
-    // Equipment a newer client added is dropped.
-    const newer = { ...peachToJson(p), locations: [{ id: 'h', name: 'H', equipment: ['laser'] }] };
-    expect(peachFromJson(newer).locations).toEqual([{ id: 'h', name: 'H', equipment: [] }]);
     expect(peachToJson(p)['createdAt']).toBe('2026-10-10T12:00:00.000Z');
   });
 
@@ -114,7 +107,6 @@ describe('model JSON round trips', () => {
       fitnessLevel: 2,
       timeZone: 'UTC',
       units: 'metric',
-      locations: [],
       createdAt: now,
     });
     expect(() => peach({ id: 'p', displayName: 'P', createdAt: now, fitnessLevel: 0 })).toThrow();
@@ -203,10 +195,7 @@ describe('model JSON round trips', () => {
       startWeek: localDate(2026, 10, 12),
       weeks: 3,
       participantIds: ['p1', 'p2', 'p3'],
-      rules: {
-        weights: categoryWeights({ runWalk: 50, reps: 50 }),
-        plan: planRules({ bonus: 30, penalty: 0 }),
-      },
+      rules: { weights: categoryWeights({ runWalk: 50, reps: 50 }) },
       status: 'active',
       createdAt: now,
     };
@@ -297,8 +286,6 @@ describe('model JSON round trips', () => {
     expect(workoutLogFromJson(viaJson(workoutLogToJson(log)))).toEqual(log);
     const running = { ...log, timerStartedAt: now };
     expect(workoutLogFromJson(viaJson(workoutLogToJson(running)))).toEqual(running);
-    const planned = { ...running, status: 'inProgress' as const, plan: [log.entries[1]] };
-    expect(workoutLogFromJson(viaJson(workoutLogToJson(planned)))).toEqual(planned);
     expect(isSubmitted(log)).toBe(true);
     expect(totalSets(log)).toBe(3);
     expect(entryFor(log, 'bw-run')?.distanceKind).toBe('runWalk');
@@ -338,54 +325,10 @@ describe('model JSON round trips', () => {
     const b: Ballot = {
       crateId: 'c1',
       peachId: 'p1',
-      rules: {
-        weights: categoryWeights({ ride: 70, activeMinutes: 30 }),
-        plan: planRules({ penalty: 80 }),
-      },
+      rules: { weights: categoryWeights({ ride: 70, activeMinutes: 30 }) },
       updatedAt: now,
     };
     expect(ballotFromJson(viaJson(ballotToJson(b)))).toEqual(b);
-  });
-
-  it('Commitment', () => {
-    const c: Commitment = {
-      seasonId: 's1',
-      roundId: 'r1',
-      peachId: 'p1',
-      points: 212.5,
-      locksAt: now,
-      updatedAt: now,
-    };
-    const json = viaJson(commitmentToJson(c));
-    expect(commitmentFromJson(json)).toEqual(c);
-    // The rules compare lock times with the request time, so they are numbers.
-    expect(json['locksAt']).toBe(now.getTime());
-  });
-
-  it('WeekPlan', () => {
-    const run = exerciseLogEntry({
-      exerciseId: 'bw-run',
-      exerciseName: 'Run',
-      distanceKind: 'runWalk',
-      sets: [setLog({ meters: 5000, seconds: 1500 })],
-    });
-    const plan: WeekPlan = {
-      peachId: 'p1',
-      weekStart: localDate(2026, 10, 12),
-      workouts: [
-        {
-          id: 'w1',
-          day: localDate(2026, 10, 13),
-          name: 'Easy run',
-          locationId: null,
-          exercises: [run],
-          logId: 'l1',
-        },
-      ],
-      updatedAt: now,
-    };
-    expect(weekPlanFromJson(viaJson(weekPlanToJson(plan)))).toEqual(plan);
-    expect(weekPlanKey('p1', plan.weekStart)).toBe('p1_2026-10-12');
   });
 
   it('Dispute', () => {
@@ -450,11 +393,11 @@ describe('model JSON round trips', () => {
 
   it('scoring rules', () => {
     expect(rulesFromJson(null)).toEqual(DEFAULT_RULES);
-    expect(() => planRules({ bonus: 101 })).toThrow(RangeError);
-    expect(() => planRules({ penalty: 12.5 })).toThrow(RangeError);
-    // Invalid plan rules fall back as a whole; weights fall back separately.
-    const json = { weights: weightsToJson(DEFAULT_WEIGHTS), plan: { bonus: 999 } };
-    expect(rulesFromJson(json).plan).toEqual(DEFAULT_PLAN_RULES);
+    // Rules stored while weeks were planned carry plan rules: they're ignored.
+    const weights = categoryWeights({ runWalk: 60, reps: 40 });
+    const stored = { weights: weightsToJson(weights), plan: { bonus: 30, penalty: 50 } };
+    expect(rulesFromJson(stored)).toEqual({ weights });
+    expect(rulesToJson({ weights })).toEqual({ weights: weightsToJson(weights) });
   });
 
   it('category weights and totals', () => {
@@ -515,8 +458,6 @@ describe('forward compatibility and garbage input', () => {
       entries: [{ exerciseId: 'e', distanceKind: 'teleport', sets: [] }],
     });
     expect(log.status).toBe('inProgress');
-    // Logs saved before plans existed have none.
-    expect(log.plan).toEqual([]);
     // A distance kind from a newer client simply doesn't score here.
     expect(log.entries[0].distanceKind).toBeNull();
     expect(
@@ -622,9 +563,6 @@ describe('forward compatibility and garbage input', () => {
     );
     expect(() => roundFromJson({ id: 'r', seasonId: 's', weekStart: '10/12/2026' })).toThrow();
     expect(() => seasonFromJson({ ...season, startWeek: 'soon' })).toThrow();
-    expect(() => commitmentFromJson({ seasonId: 's', roundId: 'r', updatedAt: iso })).toThrow(
-      FormatError,
-    );
   });
 
   it('timestamps are normalised to UTC ISO strings', () => {

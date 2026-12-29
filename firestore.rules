@@ -65,7 +65,7 @@ service cloud.firestore {
 
       // Copies of submitted logs, written by their Peach in the same batch
       // as the log itself, and again whenever they edit it. Members read
-      // them to score matchups. A session's plan never leaves its Peach.
+      // them to score matchups.
       match /logs/{logId} {
         allow read: if isMember(crateId);
         allow create, update: if isSelf(request.resource.data.peachId)
@@ -73,8 +73,7 @@ service cloud.firestore {
                               && isMember(crateId)
                               && request.resource.data.id == logId
                               && request.resource.data.status == 'submitted'
-                              && crateId in request.resource.data.sharedWith
-                              && request.resource.data.get('plan', []).size() == 0;
+                              && crateId in request.resource.data.sharedWith;
         // Deleting a workout takes its copies with it, or finds them gone
         // already with a deleted Crate.
         allow delete: if signedIn() && resource == null
@@ -128,7 +127,7 @@ service cloud.firestore {
     // started opens its round, and once its grace period ends closes it
     // (scoring the logs shared with the Crate). So schedules are created by
     // owners/admins, but any active member may advance round, matchup and
-    // season state. Rules and participants are frozen at scheduling; its
+    // season state. Scoring weights and participants are frozen at scheduling; its
     // name, start and length are the owner's and admins' to change, taking
     // weeks that haven't opened off the schedule or adding more. The owner
     // can delete a Season: cancels it, then deletes what's under it, then it.
@@ -140,7 +139,7 @@ service cloud.firestore {
                     && (request.resource.data.status != 'cancelled' || ownsCrate(resource.data.crateId))
                     && request.resource.data.crateId == resource.data.crateId
                     && request.resource.data.participantIds == resource.data.participantIds
-                    && request.resource.data.rules == resource.data.rules
+                    && request.resource.data.rules.weights == resource.data.rules.weights
                     && (request.resource.data.name == resource.data.name
                         && request.resource.data.startWeek == resource.data.startWeek
                         && request.resource.data.weeks == resource.data.weeks
@@ -164,31 +163,10 @@ service cloud.firestore {
                       || deletingSeason(seasonId);
       }
 
-      // What a Peach's plan for a week is worth, keyed "<roundId>_<peachId>".
-      // Crate-mates see it as it changes (only the number: the plan itself
-      // stays private), so opponents plan against each other. Only its Peach
-      // writes it, and only before it locks when the week starts (`locksAt`,
-      // epoch ms). A new one can lock at most a week (and a day of clock
-      // skew) ahead.
+      // Left over from when weeks were planned ahead: what a plan was worth.
+      // Nothing writes these any more; they go with their Season.
       match /commitments/{commitmentId} {
         allow read: if isMember(seasonCrate(seasonId));
-        allow create: if isSelf(request.resource.data.peachId)
-                      && isMember(seasonCrate(seasonId))
-                      && request.resource.data.seasonId == seasonId
-                      && commitmentId == request.resource.data.roundId + '_' + request.auth.uid
-                      && request.resource.data.points is number
-                      && request.resource.data.points >= 0
-                      && request.time.toMillis() < request.resource.data.locksAt
-                      && request.resource.data.locksAt < request.time.toMillis() + 8 * 86400000;
-        allow update: if isSelf(resource.data.peachId)
-                      && isMember(seasonCrate(seasonId))
-                      && request.resource.data.peachId == resource.data.peachId
-                      && request.resource.data.roundId == resource.data.roundId
-                      && request.resource.data.seasonId == resource.data.seasonId
-                      && request.resource.data.locksAt == resource.data.locksAt
-                      && request.resource.data.points is number
-                      && request.resource.data.points >= 0
-                      && request.time.toMillis() < resource.data.locksAt;
         allow delete: if deletingSeason(seasonId);
       }
     }
@@ -217,30 +195,6 @@ service cloud.firestore {
       allow create: if isSelf(request.resource.data.peachId);
       allow update: if isSelf(resource.data.peachId)
                     && request.resource.data.peachId == resource.data.peachId;
-    }
-
-    // A Peach's week plans are theirs alone, keyed "<peachId>_<weekStart>".
-    // Crates see only what a plan is worth (`commitments` above).
-    match /weekPlans/{planId} {
-      // A missing plan reads as missing (that reveals nothing) rather than refused.
-      allow get: if signedIn() && resource == null || isSelf(resource.data.peachId);
-      allow list: if isSelf(resource.data.peachId);
-      allow create: if isSelf(request.resource.data.peachId)
-                    && planId == request.resource.data.peachId + '_' + request.resource.data.weekStart;
-      allow update: if isSelf(resource.data.peachId)
-                    && request.resource.data.peachId == resource.data.peachId
-                    && request.resource.data.weekStart == resource.data.weekStart;
-      allow delete: if false;
-    }
-
-    // A Peach's saved routines are theirs alone, to change or delete.
-    match /routines/{routineId} {
-      allow read, delete: if isSelf(resource.data.peachId);
-      allow create: if isSelf(request.resource.data.peachId)
-                    && request.resource.data.id == routineId;
-      allow update: if isSelf(resource.data.peachId)
-                    && request.resource.data.peachId == resource.data.peachId
-                    && request.resource.data.id == routineId;
     }
   }
 }
