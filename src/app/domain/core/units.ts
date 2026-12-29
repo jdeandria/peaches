@@ -13,7 +13,7 @@ export const WeightUnits = {
     return units === 'metric' ? 'kg' : 'lb';
   },
 
-  /** The increment a stepper uses: 2.5 kg or 5 lb, the smallest common plate jumps. */
+  /** The step a weight dial turns by: 2.5 kg or 5 lb, the smallest common plate jumps. */
   step(units: UnitSystem): number {
     return units === 'metric' ? 2.5 : 5;
   },

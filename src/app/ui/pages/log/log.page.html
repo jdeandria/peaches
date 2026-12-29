@@ -46,16 +46,7 @@
     }
 
     <pch-section title="Timeline" />
-    <pch-workout-timeline
-      [pchStagger]="2"
-      [log]="log()!"
-      [units]="units()"
-      [target]="editor.target()"
-      (editSet)="editor.edit($event)"
-      (removeSet)="editor.removeSet($event)"
-      (addSet)="editor.aim($event)"
-      (removeExercise)="editor.removeExercise($event)"
-    />
+    <pch-workout-timeline [pchStagger]="2" [editor]="editor" />
     <button matButton="tonal" type="button" class="add" (click)="editor.addExercise()">
       <span class="material-symbols-rounded" aria-hidden="true">add</span>
       Add exercise
@@ -72,19 +63,6 @@
           />
         }
       </div>
-    }
-
-    @if (editor.composer(); as view) {
-      <pch-set-composer
-        pageBottomBar
-        closable
-        [view]="view"
-        [busy]="editor.busy()"
-        (changed)="editor.set($event.key, $event.value)"
-        (commit)="editor.commit()"
-        (closed)="editor.close()"
-        (remove)="editor.removeEditing()"
-      />
     }
   </pch-page>
 }

@@ -13,25 +13,21 @@ import { lastEntry } from '../../../domain/services/last-entry';
 import { AppState } from '../../../state/app-state';
 import { Fmt } from '../../format';
 import { crateExercisesFor, openExercisePicker, recentEntries } from './exercise-picker-sheet';
-import { SetDraft, SetFormat, StepperSpec } from './set-format';
+import { DialSpec, SetDraft, SetFormat } from './set-format';
 
-/** The set the composer is on: a new one of an exercise, or one being changed. */
-export interface EditorTarget {
+/** The one set open on the timeline, and what its editor shows. */
+export interface EditorView {
   readonly exerciseId: string;
+  readonly exerciseName: string;
   /** The set being changed; null for the exercise's next set. */
   readonly index: number | null;
-}
-
-/** What the set composer shows. */
-export interface ComposerView {
-  readonly exerciseName: string;
   /** The set's number, from 1. */
   readonly number: number;
-  /** Changing a set already logged, rather than logging the next. */
-  readonly editing: boolean;
   /** "Last time: 8 × 60 kg", when there was one. */
   readonly hint: string | null;
-  readonly steppers: readonly StepperSpec[];
+  readonly dials: readonly DialSpec[];
+  /** What reads between two dials: "×", ":", "in". */
+  readonly joiner: string | null;
   /** Whether the numbers make a set. */
   readonly valid: boolean;
 }
@@ -43,13 +39,14 @@ export interface SetRef {
 }
 
 /**
- * Editing one workout a set at a time: which set the composer is on, the
- * numbers in it, and every change the timeline and composer can make. The
+ * Editing one workout a set at a time, on its timeline: which set is open,
+ * the numbers on its dials, and every change the timeline can make. The
  * Workout tab (a workout under way) and a finished workout's page share it.
  *
- * In a workout under way the composer is always there, on the next set of
- * the exercise last added (or one picked on the timeline). On a finished
- * workout it comes up only to change a set or add one.
+ * One set is open at a time. In a workout under way that's the next set of
+ * the exercise last added (or one picked on the timeline) unless a logged
+ * set is being changed. On a finished workout nothing is open until a set
+ * is tapped or one is added.
  *
  * Every change saves at once; removals offer Undo. Make it in an injection
  * context (a field initializer).
@@ -67,20 +64,23 @@ export class LogEditor {
 
   /** The exercise new sets go to, once one is picked. */
   private readonly aimed = signal<LoggableExercise | null>(null);
-  /** The set being changed, which the composer shows until it's saved or left. */
+  /** The set being changed, open until it's saved or left. */
   private readonly changing = signal<{ exercise: LoggableExercise; index: number } | null>(null);
 
   /** A change is being saved. */
   readonly busy = signal(false);
 
-  constructor(private readonly log: Signal<WorkoutLog | null>) {}
+  constructor(readonly log: Signal<WorkoutLog | null>) {}
 
-  private readonly live = computed(() => {
+  readonly units = this.state.units;
+
+  /** The workout is under way, not finished. */
+  readonly live = computed(() => {
     const log = this.log();
     return log !== null && !isSubmitted(log);
   });
 
-  /** The exercise and set the composer is on, or null when it's away. */
+  /** The exercise and set that's open, or null when none is. */
   private readonly on = computed<{ exercise: LoggableExercise; index: number | null } | null>(
     () => {
       const log = this.log();
@@ -97,13 +97,8 @@ export class LogEditor {
     },
   );
 
-  readonly target = computed<EditorTarget | null>(() => {
-    const on = this.on();
-    return on && { exerciseId: on.exercise.id, index: on.index };
-  });
-
-  /** Changes with the set the composer is on, and when a set of its exercise comes or goes. */
-  private readonly setKey = computed(() => {
+  /** Changes with the set that's open, and when a set of its exercise comes or goes. */
+  readonly setKey = computed(() => {
     const log = this.log();
     const on = this.on();
     if (!log || !on) return null;
@@ -111,8 +106,14 @@ export class LogEditor {
     return `${log.id}|${on.exercise.id}|${on.index ?? 'new'}|${sets}`;
   });
 
+  /** How the open set's exercise is logged. */
+  private readonly format = computed(() => {
+    const on = this.on();
+    return on && new SetFormat(on.exercise, this.state.units());
+  });
+
   /**
-   * The numbers in the composer. They start from the set being changed;
+   * The numbers on the dials. They start from the set being changed;
    * for a new set, from the one before it, else from last time's first.
    * They're kept while the workout changes around them.
    */
@@ -121,22 +122,25 @@ export class LogEditor {
     computation: () => untracked(() => this.startingDraft()),
   });
 
-  readonly composer = computed<ComposerView | null>(() => {
+  /** The set open on the timeline, or null. */
+  readonly view = computed<EditorView | null>(() => {
     const log = this.log();
     const on = this.on();
+    const format = this.format();
     const draft = this.draft();
-    if (!log || !on || !draft) return null;
-    const format = this.format(on.exercise);
+    if (!log || !on || !format || !draft) return null;
     const done = entryFor(log, on.exercise.id)?.sets.length ?? 0;
     const number = (on.index ?? done) + 1;
     const before = this.lastTime(on.exercise.id);
     const then = before?.sets[Math.min(number, before.sets.length) - 1];
     return {
+      exerciseId: on.exercise.id,
       exerciseName: on.exercise.name,
+      index: on.index,
       number,
-      editing: on.index !== null,
       hint: then ? `Last time: ${format.describeSet(then)}` : null,
-      steppers: format.steppers(draft),
+      dials: format.dials(draft, then ? format.draft(then) : null),
+      joiner: format.joiner,
       valid: format.toSet(draft) !== null,
     };
   });
@@ -152,9 +156,9 @@ export class LogEditor {
     return notes;
   });
 
-  /** Sets one of the composer's numbers. */
-  set(key: keyof SetDraft, value: number): void {
-    this.draft.update((d) => d && { ...d, [key]: value });
+  /** A dial of the open set was turned to `value`. */
+  turn(dial: DialSpec, value: number): void {
+    this.draft.update((d) => d && { ...d, ...dial.patch(value, d) });
   }
 
   /** Opens the exercise picker; resolves with the pick, if any. */
@@ -172,9 +176,8 @@ export class LogEditor {
   }
 
   /**
-   * Picks an exercise and puts the composer on its next set. In a workout
-   * under way it joins the timeline at once; a finished one takes it with
-   * its first set.
+   * Picks an exercise and opens its next set. In a workout under way it
+   * joins the timeline at once; a finished one takes it with its first set.
    */
   async addExercise(): Promise<void> {
     const log = this.log();
@@ -188,30 +191,30 @@ export class LogEditor {
     this.aim(exercise);
   }
 
-  /** Puts the composer on the next set of an exercise. */
+  /** Opens the next set of an exercise. */
   aim(exercise: LoggableExercise | ExerciseLogEntry): void {
     this.changing.set(null);
     this.aimed.set('exerciseId' in exercise ? this.loggable(exercise) : exercise);
   }
 
-  /** Puts the composer on a set already logged, to change it. */
+  /** Opens a set already logged, to change it. */
   edit({ entry, index }: SetRef): void {
     this.changing.set({ exercise: this.loggable(entry), index });
   }
 
-  /** Leaves the set being changed as it is; with none, puts the composer away. */
+  /** Leaves the set being changed as it is; with none, closes the new one. */
   close(): void {
     if (this.changing()) this.changing.set(null);
     else this.aimed.set(null);
   }
 
-  /** Logs the composer's set, or saves the one being changed. */
+  /** Logs the open set, or saves the one being changed. */
   async commit(): Promise<void> {
     const log = this.log();
     const on = this.on();
     const draft = this.draft();
     if (!log || !on || !draft || this.busy()) return;
-    const set = this.format(on.exercise).toSet(draft);
+    const set = this.format()?.toSet(draft);
     if (!set) return;
     const { exercise, index } = on;
     this.busy.set(true);
@@ -232,7 +235,7 @@ export class LogEditor {
     }
   }
 
-  /** Removes the set the composer is changing. */
+  /** Removes the set being changed. */
   async removeEditing(): Promise<void> {
     const log = this.log();
     const changing = this.changing();
@@ -281,8 +284,8 @@ export class LogEditor {
   private startingDraft(): SetDraft | null {
     const log = this.log();
     const on = this.on();
-    if (!log || !on) return null;
-    const format = this.format(on.exercise);
+    const format = this.format();
+    if (!log || !on || !format) return null;
     const sets = entryFor(log, on.exercise.id)?.sets ?? [];
     if (on.index !== null) return format.draft(sets[on.index] ?? null);
     return format.draft(sets.at(-1) ?? this.lastTime(on.exercise.id)?.sets[0] ?? null);
@@ -292,10 +295,6 @@ export class LogEditor {
   private lastTime(exerciseId: string): ExerciseLogEntry | null {
     const before = lastEntry(this.myLogs() ?? [], exerciseId, this.log()?.id);
     return before && before.sets.length > 0 ? before : null;
-  }
-
-  private format(exercise: LoggableExercise): SetFormat {
-    return new SetFormat(exercise, this.state.units());
   }
 
   private loggable(entry: ExerciseLogEntry): LoggableExercise {

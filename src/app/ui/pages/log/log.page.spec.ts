@@ -71,9 +71,28 @@ describe('LogPage', () => {
     await stable(f);
   };
   const rows = () => Array.from(overlay().querySelectorAll<HTMLButtonElement>('button.row'));
-  const composer = (el: HTMLElement) => el.querySelector<HTMLElement>('pch-set-composer');
-  const field = (el: HTMLElement, label: string) =>
-    el.querySelector<HTMLInputElement>(`pch-stepper input[aria-label="${label}"]`)!;
+  const press = (target: HTMLElement, key: string) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  /** The open set, on the timeline. */
+  const open = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>('pch-workout-timeline pch-set-editor');
+  /** Types a number into a dial of the open set. */
+  const dialTo = async (
+    f: ComponentFixture<unknown>,
+    el: HTMLElement,
+    label: string,
+    v: string,
+  ) => {
+    press(open(el)!.querySelector<HTMLElement>(`[role=slider][aria-label="${label}"]`)!, 'Enter');
+    await stable(f);
+    const input = open(el)!.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    input.value = v;
+    press(input, 'Enter');
+    await stable(f);
+  };
+  /** The exercise the open set is under. */
+  const openIn = (el: HTMLElement) => text(open(el)?.closest('.block')?.querySelector('h3'));
+  const which = (el: HTMLElement) => text(open(el)?.querySelector('.which'));
   const setRows = (el: HTMLElement) =>
     Array.from(el.querySelectorAll<HTMLButtonElement>('pch-workout-timeline .set button.open'));
 
@@ -88,10 +107,10 @@ describe('LogPage', () => {
       latest.entries.map((e) => e.exerciseName),
     );
     expect(setRows(el)).toHaveLength(latest.entries.reduce((n, e) => n + e.sets.length, 0));
-    // It's over: no clock, no "now", nothing to finish, and no composer until asked for.
+    // It's over: no clock, no "now", nothing to finish, and no set open until one is tapped.
     expect(el.querySelector('.clock')).toBeNull();
     expect(el.querySelector('pch-workout-timeline .now')).toBeNull();
-    expect(composer(el)).toBeNull();
+    expect(el.querySelector('pch-set-editor')).toBeNull();
     expect(button(el, 'Add exercise')).toBeDefined();
     expect(
       Array.from(el.querySelectorAll('button')).some((b) => text(b)?.startsWith('Finish')),
@@ -107,34 +126,39 @@ describe('LogPage', () => {
     // Tap a set to change it.
     setRows(el)[0].click();
     await stable(f);
-    expect(text(composer(el)!.querySelector('.name'))).toBe(first.exerciseName);
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Editing set 1');
-    const reps = el.querySelector<HTMLInputElement>('pch-stepper input')!;
-    reps.value = '13';
-    reps.dispatchEvent(new Event('change'));
-    await stable(f);
+    // It opens in place, on dials.
+    const total = setRows(el).length + 1;
+    expect(openIn(el)).toBe(first.exerciseName);
+    expect(which(el)).toBe('Editing set 1');
+    expect(open(el)!.parentElement!.firstElementChild).toBe(open(el));
+    await dialTo(f, el, 'Reps', '13');
     button(el, 'Save set')!.click();
     await stable(f);
     const changed = (await saved(latest.id)).entries[0];
     expect(changed.sets[0]).toEqual({ ...first.sets[0], reps: 13 });
     expect(changed.sets.slice(1)).toEqual(first.sets.slice(1));
-    // Saved, and out of the way again.
-    expect(composer(el)).toBeNull();
+    // Saved, and a row again.
+    expect(open(el)).toBeNull();
+    expect(setRows(el)).toHaveLength(total);
+    expect(setRows(el)[0].getAttribute('aria-label')).toMatch(/^Edit set 1: 13 /);
 
     // Another set of the same exercise, from the numbers of its last.
     button(el, `Add set: ${first.exerciseName}`)!.click();
     await stable(f);
     const next = first.sets.length + 1;
-    expect(text(composer(el)!.querySelector('.which'))).toBe(`Set ${next}`);
+    expect(openIn(el)).toBe(first.exerciseName);
+    expect(which(el)).toBe(`Set ${next}`);
     button(el, `Log set ${next}`)!.click();
     await stable(f);
     const added = (await saved(latest.id)).entries[0].sets;
     expect(added).toHaveLength(next);
     // Not done live, so not timed.
     expect(added[next - 1]).toEqual({ ...changed.sets[next - 2], at: undefined });
-    button(composer(el)!, 'Close')!.click();
+    // The one after it is open now; Close puts it away.
+    expect(which(el)).toBe(`Set ${next + 1}`);
+    button(open(el)!, 'Close')!.click();
     await stable(f);
-    expect(composer(el)).toBeNull();
+    expect(open(el)).toBeNull();
 
     // And one taken out, with Undo.
     button(el, `Remove set ${next} of ${first.exerciseName}`)!.click();
@@ -187,8 +211,12 @@ describe('LogPage', () => {
     await settle(300);
     await stable(f);
     // Straight on to its first set.
-    expect(text(composer(el)!.querySelector('.name'))).toBe('Bodyweight Squat');
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Set 1');
+    // Straight on to its first set, open under its name at the end of the timeline.
+    expect(openIn(el)).toBe('Bodyweight Squat');
+    expect(which(el)).toBe('Set 1');
+    expect(Array.from(el.querySelectorAll('pch-workout-timeline h3')).map(text).at(-1)).toBe(
+      'Bodyweight Squat',
+    );
     // Nothing is saved until a set is logged.
     expect((await saved(latest.id)).entries).toEqual(latest.entries);
   });
@@ -207,9 +235,7 @@ describe('LogPage', () => {
     await stable(f);
     await settle(300);
     await stable(f);
-    field(el, 'Reps').value = '20';
-    field(el, 'Reps').dispatchEvent(new Event('change'));
-    await stable(f);
+    await dialTo(f, el, 'Reps', '20');
     button(el, 'Log set 1')!.click();
     await stable(f);
     const log = await saved(latest.id);

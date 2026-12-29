@@ -66,11 +66,13 @@ describe('Dial physics', () => {
     [step]="2.5"
     [max]="200"
     [value]="value()"
+    [wheel]="wheel()"
     (valueChange)="changes.push($event); value.set($event)"
   />`,
 })
 class Host {
   readonly value = signal(60);
+  readonly wheel = signal(true);
   readonly changes: number[] = [];
 }
 
@@ -152,6 +154,23 @@ describe('Dial', () => {
     press(again, 'Enter');
     // Clamped to the range.
     expect(host.changes).toEqual([61.25, 200]);
+  });
+
+  it('turns with the mouse wheel, unless told to leave it to the page', async () => {
+    const { f, slider, host } = await render();
+    const roll = () => {
+      const e = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+      slider.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(roll()).toBe(true);
+    expect(host.changes).toEqual([62.5]);
+
+    host.wheel.set(false);
+    f.detectChanges();
+    // The page scrolls instead.
+    expect(roll()).toBe(false);
+    expect(host.changes).toEqual([62.5]);
   });
 
   it('Escape and nonsense leave the value alone', async () => {

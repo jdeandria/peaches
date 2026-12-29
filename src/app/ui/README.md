@@ -245,55 +245,34 @@ note under a section. Use it rather than an outlined card.
 <p class="pch-note">Nothing logged yet. Your workouts show up here.</p>
 ```
 
-### `pch-stepper` — `Stepper`
-
-A number set with − and + (an outlined minus, a tonal plus) or typed: the
-number between them is a field. The buttons move it to the next multiple
-of `step` within `min` and `max`; typing takes any value in range. Inputs
-`label` (required), `value` (required), `step` (1), `min` (0), `max`
-(9999), `unit` (shown beside the label, and in the field's name: "Weight
-in kg"), `format` (`(v) => string`) and `parse` (`(text) => number |
-null`); output `valueChange`. `SetFormat.steppers(draft)` gives a set's
-specs.
-
-```html
-<pch-stepper label="Reps" [value]="10" [min]="1" (valueChange)="reps.set($event)" />
-```
-
 ### Logging a workout (`pages/log/`)
 
 The Workout tab (`pages/session/`) and a finished workout's page
-(`pages/log/log.page`) are the same three pieces:
+(`pages/log/log.page`) are the same three pieces. There is one timeline
+and sets are entered on it; nothing is docked under the page.
 
 - `pch-workout-timeline` — `WorkoutTimeline`: the workout as a timeline,
-  an exercise per block with its sets as swipe rows (tap to change, swipe
-  or ✕ to remove), then "Set N is up" where the composer points or an
-  **Add set** button. Inputs `log`, `units`, `target` (the editor's),
-  `notes` (a line per exercise, e.g. last time's), `live` and `now` (a
-  workout under way ends with "Resting · 1:32"); outputs `editSet`,
-  `removeSet`, `addSet`, `removeExercise`.
-- `pch-set-composer` — `SetComposer`: one set's steppers and its button
-  (**Log set N**, or **Save set** with Remove and Cancel while changing
-  one). Goes in the page's `[pageBottomBar]`. Inputs `view`, `busy`,
-  `closable`; outputs `changed`, `commit`, `closed`, `remove`.
-- `LogEditor` (`log-editor.ts`): the state between them, made in a
-  component with `new LogEditor(logSignal)`. It decides what the composer
-  shows (`target`, `composer`), holds the numbers being entered, and does
-  the work through `LoggingService` (`commit`, `removeSet`,
-  `removeExercise`, `addExercise`), each removal with an Undo toast.
+  an exercise per block with its sets as swipe rows (tap to open, swipe
+  or ✕ to remove). The one open set is a `pch-set-editor` in place of its
+  row, or after the rows for a new set; other exercises end with an **Add
+  set** button. It keeps the open set in view and moves focus to it.
+  Inputs `editor` (required: the `LogEditor`, which carries the log, the
+  units and what's open) and `now` (a workout under way ends with
+  "Resting · 1:32").
+- `pch-set-editor` — `SetEditor`: one set, open: its number, last time's
+  set, its numbers on `pch-dial`s and its button (**Log set N**, or **Save
+  set** with Remove and Cancel while changing one). Inputs `view`, `busy`,
+  `closable`; outputs `turn`, `commit`, `closed`, `remove`.
+- `LogEditor` (`log-editor.ts`): the state behind them, made in a
+  component with `new LogEditor(logSignal)`. It decides which set is open
+  (`view`: the next set of the exercise being done, or one being
+  changed), holds the numbers on the dials (`turn`), and does the work
+  through `LoggingService` (`commit`, `removeSet`, `removeExercise`,
+  `addExercise`), each removal with an Undo toast. `SetFormat.dials()`
+  says which dials a kind of exercise takes.
 
 ```html
-<pch-workout-timeline
-  live
-  [log]="log"
-  [units]="units()"
-  [target]="editor.target()"
-  [now]="tick()"
-  (editSet)="editor.edit($event)"
-  (removeSet)="editor.removeSet($event)"
-  (addSet)="editor.aim($event)"
-  (removeExercise)="editor.removeExercise($event)"
-/>
+<pch-workout-timeline [editor]="editor" [now]="tick()" />
 ```
 
 `SetFormat` (`set-format.ts`) is how one exercise's sets are entered,
@@ -436,8 +415,7 @@ switchers look alike from screen to screen). Output
 
 ### `pch-dial` — `Dial`
 
-Not used by any screen at the moment (sets are entered with `pch-stepper`);
-kept for its `parseNumber` and as a kit component.
+Used for a set's numbers on the workout timeline (`pch-set-editor`).
 
 A number picker drawn as the rim of a large wheel whose hub is off the edge
 of the screen (`side="start"` curves like `)`, `"end"` like `(`): values run
@@ -460,6 +438,10 @@ A `slider`; `valueChange` fires as each step is crossed.
 | `parse`        | `(text: string) => number \| null`  | `parseNumber`  |
 | `unit`         | `string` (read after the value)     | `''`           |
 | `ghost`        | `number \| null` (dot on the rim)   | `null`         |
+| `wheel`        | `boolean` (mouse wheel turns it)    | `true`         |
+
+Turn `wheel` off in a page that scrolls, so a wheel passing over the dial
+scrolls the page. A touch that starts on the dial always turns it.
 
 `--pch-dial-height` (200px; `auto` to fill a flex parent). Taller dials space
 their labels out and draw them bigger (`dialScale`), as far as the width

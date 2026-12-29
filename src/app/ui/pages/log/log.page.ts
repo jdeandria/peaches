@@ -28,7 +28,6 @@ import { StatTile, StatTiles } from '../../layout/stat-tiles';
 import { DisputeCard } from '../workout/dispute-card';
 import { LogDetailsData, LogDetailsDialog, LogDetailsResult } from './log-details-dialog';
 import { LogEditor } from './log-editor';
-import { SetComposer } from './set-composer';
 import { WorkoutTimeline } from './workout-timeline';
 
 /**
@@ -51,7 +50,6 @@ import { WorkoutTimeline } from './workout-timeline';
     MatTooltip,
     Page,
     Section,
-    SetComposer,
     Stagger,
     StatTiles,
     WorkoutTimeline,

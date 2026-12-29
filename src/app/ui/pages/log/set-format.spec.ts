@@ -55,32 +55,61 @@ describe('SetFormat', () => {
     expect(run.draft(null)).toMatchObject({ distance: 0, minutes: 0 });
   });
 
-  it('gives each kind of set its steppers', () => {
-    const labels = (f: SetFormat) =>
-      f.steppers(f.draft(null)).map((s) => [s.label, s.unit, s.step]);
-    expect(labels(lift)).toEqual([
-      ['Reps', '', 1],
-      ['Weight', 'kg', 2.5],
+  it('gives each kind of set its dials', () => {
+    const dials = (f: SetFormat) => f.dials(f.draft(null)).map((d) => [d.label, d.unit, d.step]);
+    expect(dials(lift)).toEqual([
+      ['Reps', 'reps', 1],
+      ['Weight in kg', 'kg', 2.5],
     ]);
-    expect(labels(pushUp)).toEqual([['Reps', '', 1]]);
-    expect(labels(plank)).toEqual([['Time', 'min:sec', 5]]);
-    expect(labels(run)).toEqual([
-      ['Distance', 'km', 0.5],
-      ['Time', 'min', 1],
+    expect(dials(pushUp)).toEqual([['Reps', 'reps', 1]]);
+    expect(dials(plank)).toEqual([
+      ['Minutes', 'min', 1],
+      ['Seconds', 'sec', 5],
     ]);
-    expect(labels(row)[0]).toEqual(['Distance', 'm', 100]);
+    expect(dials(run)).toEqual([
+      ['Distance in km', 'km', 0.1],
+      ['Time in minutes', 'min', 1],
+    ]);
+    expect(dials(row)[0]).toEqual(['Distance in m', 'm', 50]);
+    // What reads between two dials: 8 × 60, 1:30, 5 km in 25 min.
+    expect([lift, pushUp, plank, run].map((f) => f.joiner)).toEqual(['×', null, ':', 'in']);
   });
 
-  it('types times as clocks', () => {
-    const [time] = plank.steppers(plank.draft(setLog({ seconds: 90 })));
-    expect(time.format(90)).toBe('1:30');
-    expect(time.parse('2:05')).toBe(125);
-    expect(time.parse('75')).toBe(75);
-    expect(time.parse('soon')).toBeNull();
-    const [, minutes] = run.steppers(run.draft(null));
-    expect(minutes.format(0)).toBe('');
+  it('a dial changes its own number and leaves the rest of the set alone', () => {
+    const set = lift.draft(setLog({ reps: 8, loadKg: 60 }));
+    const [reps, load] = lift.dials(set);
+    expect([reps.value, load.value]).toEqual([8, 60]);
+    expect({ ...set, ...reps.patch(9, set) }).toMatchObject({ value: 9, load: 60 });
+    expect({ ...set, ...load.patch(62.5, set) }).toMatchObject({ value: 8, load: 62.5 });
+
+    // Minutes and seconds are two dials on one time, each keeping the other's part.
+    const held = plank.draft(setLog({ seconds: 90 }));
+    const [min, sec] = plank.dials(held);
+    expect([min.value, sec.value, sec.format(5)]).toEqual([1, 30, '05']);
+    expect(min.patch(2, held)).toEqual({ value: 150 });
+    expect(sec.patch(45, held)).toEqual({ value: 105 });
+    // Turned one after the other before the dials are redrawn, both count.
+    const later = { ...held, ...min.patch(2, held) };
+    expect(sec.patch(45, later)).toEqual({ value: 165 });
+  });
+
+  it('marks last time’s set on the dials', () => {
+    const then = lift.draft(setLog({ reps: 8, loadKg: 60 }));
+    expect(lift.dials(lift.draft(null), then).map((d) => d.ghost)).toEqual([8, 60]);
+    expect(lift.dials(lift.draft(null)).map((d) => d.ghost)).toEqual([null, null]);
+    const before = plank.draft(setLog({ seconds: 95 }));
+    expect(plank.dials(plank.draft(null), before).map((d) => d.ghost)).toEqual([1, 35]);
+    // No weight last time is nothing to mark.
+    const bare = lift.draft(setLog({ reps: 12 }));
+    expect(lift.dials(lift.draft(null), bare).map((d) => d.ghost)).toEqual([12, null]);
+  });
+
+  it('types a run’s time as a clock', () => {
+    const [, minutes] = run.dials(run.draft(null));
     expect(minutes.format(34.05)).toBe('34:03');
+    expect(minutes.format(25)).toBe('25');
     expect(minutes.parse('34:03')).toBe(34.05);
     expect(minutes.parse('25')).toBe(25);
+    expect(minutes.parse('soon')).toBeNull();
   });
 });

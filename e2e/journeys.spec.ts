@@ -26,6 +26,14 @@ async function startWorkout(page: Page, search: string, match: RegExp): Promise<
   await picker.getByRole('button', { name: match }).first().click();
 }
 
+/** Types `value` into a dial of the set open on the timeline: tap it, type, Enter. */
+async function dialTo(page: Page, label: string, value: string) {
+  await page.getByRole('slider', { name: label }).click();
+  const entry = page.getByRole('textbox', { name: label });
+  await entry.fill(value);
+  await entry.press('Enter');
+}
+
 test('core journey: log a workout a set at a time, finish it, see it score', async ({ page }) => {
   await openApp(page);
   await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
@@ -39,14 +47,13 @@ test('core journey: log a workout a set at a time, finish it, see it score', asy
   // Nothing to finish until something's done.
   await expect(page.getByRole('button', { name: 'Finish' })).toBeDisabled();
 
-  // The first set: its numbers, one tap, and it's on the timeline.
-  const distance = page.getByRole('textbox', { name: 'Distance in km' });
-  await distance.fill('5');
-  await distance.press('Enter');
-  const time = page.getByRole('textbox', { name: 'Time in min' });
-  await time.fill('27:30');
-  await time.press('Enter');
-  await page.getByRole('button', { name: 'Log set 1' }).click();
+  // The first set is open on the timeline, under its exercise: its numbers
+  // on the dials, one tap, and it's logged.
+  const open = timeline.getByRole('group', { name: 'Run, set 1' });
+  await expect(open.getByRole('slider')).toHaveCount(2);
+  await dialTo(page, 'Distance in km', '5');
+  await dialTo(page, 'Time in minutes', '27:30');
+  await open.getByRole('button', { name: 'Log set 1' }).click();
   await expect(page.getByRole('button', { name: 'Edit set 1: 5.0 km in 27:30 min' })).toBeVisible();
 
   // A second exercise, a couple of sets; the numbers carry over.
@@ -57,19 +64,26 @@ test('core journey: log a workout a set at a time, finish it, see it score', asy
     .getByRole('button', { name: /^Push Up\b/ })
     .first()
     .click();
-  const reps = page.getByRole('textbox', { name: 'Reps' });
-  await reps.fill('12');
-  await reps.press('Enter');
+  await dialTo(page, 'Reps', '12');
   await page.getByRole('button', { name: 'Log set 1' }).click();
   await page.getByRole('button', { name: 'Log set 2' }).click();
   await expect(page.getByRole('button', { name: /^Edit set \d: 12 reps$/ })).toHaveCount(2);
 
-  // Fix the second: tap it, step it down, save.
+  // Fix the second: tap it and it opens where it is, the only set open;
+  // turn its dial down a rep, save.
   await page.getByRole('button', { name: 'Edit set 2: 12 reps' }).click();
-  await expect(page.getByText('Editing set 2')).toBeVisible();
-  await page.getByRole('button', { name: 'Less reps' }).click();
-  await page.getByRole('button', { name: 'Save set' }).click();
+  const editing = timeline.getByRole('group', { name: 'Push Up, editing set 2' });
+  await expect(editing).toBeVisible();
+  await expect(page.getByRole('slider')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Log set 3' })).toHaveCount(0);
+  await editing.getByRole('slider', { name: 'Reps' }).press('ArrowDown');
+  await expect(editing.getByRole('slider', { name: 'Reps' })).toHaveAttribute(
+    'aria-valuetext',
+    '11 reps',
+  );
+  await editing.getByRole('button', { name: 'Save set' }).click();
   await expect(page.getByRole('button', { name: 'Edit set 2: 11 reps' })).toBeVisible();
+  await expect(timeline.getByRole('group', { name: 'Push Up, set 3' })).toBeVisible();
   // And one too many comes off, with a way back.
   await page.getByRole('button', { name: 'Log set 3' }).click();
   await page.getByRole('button', { name: 'Edit set 3: 11 reps' }).click();
@@ -197,9 +211,10 @@ test('edit a finished workout: its time, and a set after the fact', async ({ pag
     .first()
     .click();
   await expect(page.getByText('Editing set 1')).toBeVisible();
-  await page.getByRole('button', { name: 'More reps' }).click();
+  await page.getByRole('slider').first().press('ArrowUp');
   await page.getByRole('button', { name: 'Save set' }).click();
   await expect(page.getByRole('button', { name: 'Save set' })).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
 });
 
 test('You shows the seeded Peach and switches units', async ({ page }) => {
@@ -460,7 +475,7 @@ test('every icon renders as a glyph from the subset font', async ({ page }) => {
     await expect(page.locator('h1').first()).toBeVisible();
     await check(path);
   }
-  // A workout under way: the timeline, its composer, and a set being changed.
+  // A workout under way: the timeline, its open set, and a set being changed.
   await page.goto('/');
   await startWorkout(page, 'push up', /^Push Up\b/);
   await page.getByRole('button', { name: 'Log set 1' }).click();

@@ -43,34 +43,11 @@
         </button>
       </div>
     } @else {
-      <pch-workout-timeline
-        live
-        [log]="log"
-        [units]="units()"
-        [target]="editor.target()"
-        [notes]="editor.lastTimes()"
-        [now]="tick()"
-        (editSet)="editor.edit($event)"
-        (removeSet)="editor.removeSet($event)"
-        (addSet)="editor.aim($event)"
-        (removeExercise)="editor.removeExercise($event)"
-      />
+      <pch-workout-timeline [editor]="editor" [now]="tick()" />
       <button matButton="tonal" type="button" class="add" (click)="editor.addExercise()">
         <span class="material-symbols-rounded" aria-hidden="true">add</span>
         Add exercise
       </button>
-    }
-
-    @if (editor.composer(); as view) {
-      <pch-set-composer
-        pageBottomBar
-        [view]="view"
-        [busy]="editor.busy()"
-        (changed)="editor.set($event.key, $event.value)"
-        (commit)="editor.commit()"
-        (closed)="editor.close()"
-        (remove)="editor.removeEditing()"
-      />
     }
   </pch-page>
 } @else {

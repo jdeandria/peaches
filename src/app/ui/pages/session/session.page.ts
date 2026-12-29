@@ -27,7 +27,6 @@ import { Section } from '../../layout/section';
 import { Stagger } from '../../layout/stagger';
 import { StatTile, StatTiles } from '../../layout/stat-tiles';
 import { LogEditor } from '../log/log-editor';
-import { SetComposer } from '../log/set-composer';
 import { WorkoutTimeline } from '../log/workout-timeline';
 
 /** How often the clock ticks while a workout is on. */
@@ -46,9 +45,10 @@ interface RecentRow {
  *
  * With none under way it offers to start one (which begins by picking the
  * first exercise), over this week's numbers and the latest workouts. Under
- * way, it's a timeline of the exercises and sets so far, with the next set
- * docked at the bottom: set the numbers, log it, repeat. Sets and exercises
- * can be changed or removed as you go. Finish shares it with your Crates.
+ * way, it's a timeline of the exercises and sets so far with the next set
+ * open on it: turn the dials, log it, repeat. Tap a set to change it in
+ * place; sets and exercises can be removed as you go. Finish shares it
+ * with your Crates.
  *
  * The session clock runs only while this tab is open and in view.
  */
@@ -65,7 +65,6 @@ interface RecentRow {
     Page,
     RouterLink,
     Section,
-    SetComposer,
     Stagger,
     StatTiles,
     WorkoutTimeline,

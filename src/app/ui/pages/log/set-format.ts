@@ -22,13 +22,6 @@ const plain = (v: number) => String(round2(v));
 const twoDigits = (v: number) => String(v).padStart(2, '0');
 /** Seconds as "0:45" or "1:30". */
 const clockSeconds = (v: number) => `${Math.floor(v / 60)}:${twoDigits(Math.round(v) % 60)}`;
-/** "1:30" as 90 seconds; a bare number is seconds. */
-const parseSeconds = (text: string) => {
-  const m = /^(\d+):([0-5]?\d)$/.exec(text.trim());
-  if (m) return Number(m[1]) * 60 + Number(m[2]);
-  const n = parseNumber(text);
-  return n === null ? null : Math.round(n);
-};
 /** Minutes as "34" or "34:03". */
 const clockMinutes = (v: number) => {
   const seconds = Math.round(v * 60);
@@ -39,30 +32,28 @@ const parseMinutes = (text: string) => {
   const m = /^(\d+):([0-5]?\d)$/.exec(text.trim());
   return m ? round2(Number(m[1]) + Number(m[2]) / 60) : parseNumber(text);
 };
-const whole = (text: string) => {
-  const n = parseNumber(text);
-  return n === null ? null : Math.round(n);
-};
-
-/** One number of a set, stepped with − and + or typed (see `Stepper`). */
-export interface StepperSpec {
-  readonly key: keyof SetDraft;
+/** One number of a set, on a dial (see `Dial`). */
+export interface DialSpec {
+  readonly key: string;
+  /** Accessible name: "Reps", "Weight in kg". */
   readonly label: string;
-  /** Shown beside the label: "kg", "km", "min". */
+  /** Caption above the dial, and read after its value. */
   readonly unit: string;
-  readonly value: number;
   readonly step: number;
-  readonly min: number;
   readonly max: number;
-  /** The number alone, as it's typed; empty for one not entered. */
   readonly format: (v: number) => string;
   readonly parse: (text: string) => number | null;
+  readonly value: number;
+  /** Where a reference set (last time's) sits on this dial. */
+  readonly ghost: number | null;
+  /** What turning it to `v` changes in the set as it stands (`now`). */
+  readonly patch: (v: number, now: SetDraft) => Partial<SetDraft>;
 }
 
 /**
- * How one exercise's sets are shown, entered and stored: reps (with a
+ * How one exercise's sets are shown, dialled and stored: reps (with a
  * weight for exercises that take a load, in the Peach's units, stored as
- * kg), a time, or distance and time.
+ * kg), minutes and seconds, or distance and time.
  */
 export class SetFormat {
   readonly track: LoggableExercise['track'];
@@ -71,6 +62,8 @@ export class SetFormat {
   /** Swimming and rowing count metres; travel on foot or wheels counts km or miles. */
   private readonly inMetres: boolean;
   readonly distanceUnit: string;
+  /** What reads between the two dials: 8 × 60, 1:30, 5 km in 25 min. */
+  readonly joiner: string | null;
 
   constructor(
     exercise: Pick<LoggableExercise, 'track' | 'takesLoad' | 'distanceKind'>,
@@ -81,13 +74,15 @@ export class SetFormat {
     this.weightUnit = WeightUnits.label(units);
     this.inMetres = exercise.distanceKind === 'swimRow' || exercise.distanceKind === null;
     this.distanceUnit = this.inMetres ? 'm' : DistanceUnits.label(units);
+    this.joiner =
+      this.track === 'time' ? ':' : this.track === 'distance' ? 'in' : this.weighted ? '×' : null;
   }
 
   private readonly formatWeight = (v: number) => WeightUnits.format(v);
   private readonly formatDistance = (v: number) =>
     this.inMetres || !Number.isInteger(round2(v * 10)) ? plain(v) : v.toFixed(1);
 
-  /** A stored set (or a fresh one) as entered values. */
+  /** A stored set (or a fresh one) as dial values. */
   draft(set: SetLog | null): SetDraft {
     const seconds = this.track === 'distance' ? (set?.seconds ?? null) : null;
     return {
@@ -158,77 +153,94 @@ export class SetFormat {
   }
 
   /**
-   * A set's numbers as steppers: reps and weight, a time, or distance and
-   * time. The steps are the jumps people make between sets (a rep, a plate,
-   * five seconds); anything else is typed.
+   * A set's numbers as dials: reps and weight, minutes and seconds, or
+   * distance and time. `ghost` (last time's set) is marked on each. A step
+   * is the jump people make between sets (a rep, a plate, five seconds);
+   * anything else is typed.
    */
-  steppers(s: SetDraft): StepperSpec[] {
-    const blankZero = (format: (v: number) => string) => (v: number) => (v > 0 ? format(v) : '');
+  dials(s: SetDraft, ghost: SetDraft | null = null): DialSpec[] {
     switch (this.track) {
       case 'distance':
         return [
           {
             key: 'distance',
-            label: 'Distance',
+            label: `Distance in ${this.distanceUnit}`,
             unit: this.distanceUnit,
-            value: s.distance,
-            step: this.inMetres ? 100 : 0.5,
-            min: 0,
+            step: this.inMetres ? 50 : 0.1,
             max: this.inMetres ? 99999 : 999,
-            format: blankZero(this.formatDistance),
+            format: this.formatDistance,
             parse: parseNumber,
+            value: s.distance,
+            ghost: ghost?.distance || null,
+            patch: (v) => ({ distance: v }),
           },
           {
             key: 'minutes',
-            label: 'Time',
+            label: 'Time in minutes',
             unit: 'min',
-            value: s.minutes,
             step: 1,
-            min: 0,
             max: 9999,
-            format: blankZero(clockMinutes),
+            format: clockMinutes,
             parse: parseMinutes,
+            value: s.minutes,
+            ghost: ghost?.minutes || null,
+            patch: (v) => ({ minutes: v }),
           },
         ];
       case 'time':
         return [
           {
-            key: 'value',
-            label: 'Time',
-            unit: 'min:sec',
-            value: s.value,
+            key: 'min',
+            label: 'Minutes',
+            unit: 'min',
+            step: 1,
+            max: 360,
+            format: String,
+            parse: parseNumber,
+            value: Math.floor(s.value / 60),
+            ghost: ghost ? Math.floor(ghost.value / 60) : null,
+            patch: (v, now) => ({ value: Math.round(v) * 60 + (now.value % 60) }),
+          },
+          {
+            key: 'sec',
+            label: 'Seconds',
+            unit: 'sec',
             step: 5,
-            min: 5,
-            max: 21_600,
-            format: clockSeconds,
-            parse: parseSeconds,
+            max: 59,
+            format: twoDigits,
+            parse: parseNumber,
+            value: s.value % 60,
+            ghost: ghost ? ghost.value % 60 : null,
+            patch: (v, now) => ({ value: Math.floor(now.value / 60) * 60 + Math.round(v) }),
           },
         ];
       default: {
-        const reps: StepperSpec = {
-          key: 'value',
+        const reps: DialSpec = {
+          key: 'reps',
           label: 'Reps',
-          unit: '',
-          value: s.value,
+          unit: 'reps',
           step: 1,
-          min: 1,
           max: 9999,
           format: String,
-          parse: whole,
+          parse: parseNumber,
+          value: s.value,
+          ghost: ghost?.value ?? null,
+          patch: (v) => ({ value: Math.round(v) }),
         };
         if (!this.weighted) return [reps];
         return [
           reps,
           {
             key: 'load',
-            label: 'Weight',
+            label: `Weight in ${this.weightUnit}`,
             unit: this.weightUnit,
-            value: s.load,
             step: WeightUnits.step(this.units),
-            min: 0,
             max: 9999,
-            format: blankZero(this.formatWeight),
+            format: this.formatWeight,
             parse: parseNumber,
+            value: s.load,
+            ghost: ghost?.load || null,
+            patch: (v) => ({ load: v }),
           },
         ];
       }

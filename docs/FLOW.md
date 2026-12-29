@@ -50,30 +50,35 @@ One screen, in one of two states.
 
 **A workout under way.** The header carries the session clock, **Discard
 workout** (at once, with Undo) and **Finish** (once there's a set). Under
-it, the timeline, and pinned at the bottom, the composer.
+it, the timeline, and nothing else: every set is entered and changed on
+the timeline, where it sits.
 
 - **The timeline** is the workout in the order you did it: each exercise
   with the time it started and what you did last time, then its sets, one
   row each ("5 × 100 kg", "1:30", "5.0 km in 27:30 min") with the rest
   taken before it. It ends with "now": ready for the first set, or how
   long you've been resting since the last.
-- **The composer** is the next set of the exercise you're on: its numbers
-  on steppers (− and + for a rep, a plate, five seconds; tap a number to
-  type it) and one button, **Log set N**. It starts from the set before,
-  or from last time's first set, so repeating a set is one tap. The set
-  lands on the timeline and the composer moves to the next.
-- **Change a set**: tap it. The composer shows its numbers ("Editing set
-  2") with **Save set**, **Remove set** and a way out that changes nothing.
-  A changed set keeps the time it was done.
-- **Remove a set**: from the composer while changing it, by swiping its
-  row left, or with the row's ✕ (mouse and keyboard). At once, with Undo,
+- **The open set.** One set is open at a time, and it's the next set of
+  the exercise you're on: under that exercise's sets, its numbers on dials
+  (reps × weight, minutes : seconds, distance in time; swipe a dial to
+  turn it, tap it to type, last time's value marked on its rim) and one
+  button, **Log set N**. The dials start from the set before, or from last
+  time's first set, and stay where they are, so repeating a set is one
+  tap. The set becomes a row and the next one opens under it. The page
+  scrolls to keep the open set in view.
+- **Change a set**: tap it. It opens where it is ("Editing set 2"), its
+  numbers on the same dials, with **Save set**, **Remove set** and a way
+  out that changes nothing; the next set waits behind **Add set**
+  meanwhile. A changed set keeps the time it was done.
+- **Remove a set**: from the set while it's open, by swiping its row
+  left, or with the row's ✕ (mouse and keyboard). At once, with Undo,
   which puts it back where it was.
 - **Another exercise**: **Add exercise** under the timeline opens the
   picker (your recent exercises with what you did last time, exercises
   your crate-mates log, then the whole catalog; a name that matches
-  nothing can be created on the spot). The composer moves to it.
-- **Back to an earlier exercise**: **Add set** under its sets points the
-  composer at it.
+  nothing can be created on the spot). Its first set opens.
+- **Back to an earlier exercise**: **Add set** under its sets opens its
+  next set there instead.
 - **Remove an exercise**, sets and all: the bin beside its name, with Undo.
 
 The session clock runs while the Workout tab is open and pauses when you

@@ -67,12 +67,32 @@ describe('SessionPage (the Workout tab)', () => {
       (b) => (b.getAttribute('aria-label') ?? text(b)) === name || text(b)?.endsWith(name),
     );
   const overlay = () => document.querySelector<HTMLElement>('.cdk-overlay-container')!;
-  const field = (el: HTMLElement, label: string) =>
-    el.querySelector<HTMLInputElement>(`pch-stepper input[aria-label="${label}"]`)!;
-  const typeInto = (input: HTMLInputElement, value: string) => {
-    input.value = value;
-    input.dispatchEvent(new Event('change'));
+  const press = (target: HTMLElement, key: string) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  /** The open set, on the timeline. */
+  const open = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>('pch-workout-timeline pch-set-editor');
+  const dial = (el: HTMLElement, label: string) =>
+    open(el)!.querySelector<HTMLElement>(`[role=slider][aria-label="${label}"]`)!;
+  /** What a dial of the open set is on. */
+  const on = (el: HTMLElement, label: string) => dial(el, label).getAttribute('aria-valuenow');
+  /** Types a number into a dial of the open set. */
+  const dialTo = async (
+    f: ComponentFixture<unknown>,
+    el: HTMLElement,
+    label: string,
+    v: string,
+  ) => {
+    press(dial(el, label), 'Enter');
+    await stable(f);
+    const input = open(el)!.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    input.value = v;
+    press(input, 'Enter');
+    await stable(f);
   };
+  /** The exercise the open set is under. */
+  const openIn = (el: HTMLElement) => text(open(el)?.closest('.block')?.querySelector('h3'));
+  const which = (el: HTMLElement) => text(open(el)?.querySelector('.which'));
   /** Picks the top match for `search` in the open exercise picker. */
   const pick = async (f: ComponentFixture<unknown>, search: string) => {
     const input = overlay().querySelector<HTMLInputElement>('input[type=search]')!;
@@ -82,7 +102,6 @@ describe('SessionPage (the Workout tab)', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await stable(f);
   };
-  const composer = (el: HTMLElement) => el.querySelector<HTMLElement>('pch-set-composer');
   /** Each exercise on the timeline: its name, then its sets as they read. */
   const timeline = (el: HTMLElement) =>
     Array.from(el.querySelectorAll('pch-workout-timeline .block')).map((b) => [
@@ -96,7 +115,7 @@ describe('SessionPage (the Workout tab)', () => {
     expect(text(el.querySelector('.subtitle'))).toBe('Monday, October 12');
     expect(text(el.querySelector('.hero h2'))).toBe('Ready when you are');
     expect(button(el, 'Start workout')).toBeDefined();
-    expect(composer(el)).toBeNull();
+    expect(el.querySelector('pch-set-editor')).toBeNull();
     expect(el.querySelector('pch-workout-timeline')).toBeNull();
 
     const tiles = Array.from(el.querySelectorAll('pch-stat-tiles .tile')).map((t) =>
@@ -135,10 +154,19 @@ describe('SessionPage (the Workout tab)', () => {
     // The workout is on: its clock, its timeline, and the first set ready to log.
     expect(text(el.querySelector('.clock'))).toBe('0:00');
     expect(timeline(el)).toEqual([['Barbell Back Squat']]);
-    expect(text(el.querySelector('.block .upcoming'))).toBe('1 Set 1 is up');
     expect(text(el.querySelector('.now'))).toBe('Ready for your first set');
-    expect(text(composer(el)!.querySelector('.name'))).toBe('Barbell Back Squat');
+    // The first set is open on the timeline, under its exercise, on dials.
+    expect(openIn(el)).toBe('Barbell Back Squat');
+    expect(which(el)).toBe('Set 1');
+    expect(open(el)!.getAttribute('aria-label')).toBe('Barbell Back Squat, set 1');
+    expect(
+      Array.from(open(el)!.querySelectorAll('[role=slider]')).map((d) =>
+        d.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Reps', 'Weight in kg']);
     expect(button(el, 'Log set 1')).toBeDefined();
+    // The timeline is the only place a set is entered.
+    expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
     // Nothing to finish yet.
     expect(button(el, 'Finish')!.disabled).toBe(true);
   });
@@ -146,22 +174,24 @@ describe('SessionPage (the Workout tab)', () => {
   it('logs sets one tap at a time, each on the timeline with the rest before it', async () => {
     await underWay();
     const { f, el } = await render();
-    typeInto(field(el, 'Reps'), '5');
-    typeInto(field(el, 'Weight in kg'), '100');
-    await stable(f);
+    await dialTo(f, el, 'Reps', '5');
+    await dialTo(f, el, 'Weight in kg', '100');
 
     later(60);
     button(el, 'Log set 1')!.click();
     await stable(f);
-    // The numbers stay for the next set: repeating one is a tap.
-    expect(field(el, 'Reps').value).toBe('5');
-    expect(field(el, 'Weight in kg').value).toBe('100');
+    // The set is on the timeline and the next is open under it, the dials
+    // where they were: repeating a set is a tap.
+    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg']]);
+    expect(which(el)).toBe('Set 2');
+    expect(on(el, 'Reps')).toBe('5');
+    expect(on(el, 'Weight in kg')).toBe('100');
     later(150);
     button(el, 'Log set 2')!.click();
     await stable(f);
-    // The steppers move a rep, or a plate, at a time.
-    button(el, 'Less reps')!.click();
-    button(el, 'More weight')!.click();
+    // The dials turn a rep, or a plate, at a time.
+    press(dial(el, 'Reps'), 'ArrowDown');
+    press(dial(el, 'Weight in kg'), 'ArrowUp');
     await stable(f);
     later(185);
     button(el, 'Log set 3')!.click();
@@ -178,8 +208,15 @@ describe('SessionPage (the Workout tab)', () => {
     ]);
     const gaps = Array.from(el.querySelectorAll('.set')).map((s) => text(s.querySelector('.gap')));
     expect(gaps.slice(0, 3)).toEqual([undefined, 'timer 2:30', 'timer 3:05']);
-    expect(text(el.querySelector('.block .upcoming'))).toBe('4 Set 4 is up');
-    expect(text(composer(el))).toContain('Set 4');
+    // The open set comes after the ones logged, in the same card.
+    const rows = Array.from(el.querySelectorAll('.block pch-list-card pch-card > *'));
+    expect(rows.map((r) => r.tagName.toLowerCase())).toEqual([
+      'pch-swipe-row',
+      'pch-swipe-row',
+      'pch-swipe-row',
+      'pch-set-editor',
+    ]);
+    expect(which(el)).toBe('Set 4');
     expect(button(el, 'Finish')!.disabled).toBe(false);
 
     // "Now" counts up from the last set.
@@ -202,7 +239,8 @@ describe('SessionPage (the Workout tab)', () => {
     });
     const { f, el } = await render();
     expect(text(el.querySelector('.block .titles'))).toContain('Last time: 3 sets');
-    expect(text(composer(el))).toContain('Set 1 · Last time:');
+    expect(which(el)).toBe('Set 1');
+    expect(text(open(el)!.querySelector('.hint'))).toMatch(/^Last time: /);
     button(el, 'Log set 1')!.click();
     await stable(f);
     const { reps, loadKg, seconds, meters } = (await draft()).entries[0].sets[0];
@@ -217,21 +255,27 @@ describe('SessionPage (the Workout tab)', () => {
 
     button(el, 'Edit set 1: 5 × 100 kg')!.click();
     await stable(f);
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Editing set 1');
-    expect(el.querySelector('.set.editing .what')?.textContent).toContain('5 × 100 kg');
-    typeInto(field(el, 'Reps'), '8');
-    await stable(f);
+    // The set opens where it is, in place of its row; it's the only one open.
+    expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
+    expect(which(el)).toBe('Editing set 1');
+    expect(open(el)!.nextElementSibling?.tagName.toLowerCase()).toBe('pch-swipe-row');
+    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg']]);
+    expect([on(el, 'Reps'), on(el, 'Weight in kg')]).toEqual(['5', '100']);
+    // The next set waits behind "Add set" meanwhile.
+    expect(button(el, 'Add set: Barbell Back Squat')).toBeDefined();
+    expect(button(el, 'Log set 3')).toBeUndefined();
+    await dialTo(f, el, 'Reps', '8');
     // Leaving it alone changes nothing.
     button(el, 'Cancel editing')!.click();
     await stable(f);
     expect((await draft()).entries[0].sets[0].reps).toBe(5);
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Set 3');
+    expect(which(el)).toBe('Set 3');
+    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg', '5 × 100 kg']]);
 
     button(el, 'Edit set 1: 5 × 100 kg')!.click();
     await stable(f);
-    typeInto(field(el, 'Reps'), '8');
-    typeInto(field(el, 'Weight in kg'), '90');
-    await stable(f);
+    await dialTo(f, el, 'Reps', '8');
+    await dialTo(f, el, 'Weight in kg', '90');
     button(el, 'Save set')!.click();
     await stable(f);
     const [first, second] = (await draft()).entries[0].sets;
@@ -240,8 +284,8 @@ describe('SessionPage (the Workout tab)', () => {
     expect(second.reps).toBe(5);
     expect(timeline(el)).toEqual([['Barbell Back Squat', '8 × 90 kg', '5 × 100 kg']]);
     // Back to the next set, from the numbers of the last one.
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Set 3');
-    expect(field(el, 'Reps').value).toBe('5');
+    expect(which(el)).toBe('Set 3');
+    expect(on(el, 'Reps')).toBe('5');
   });
 
   it('removes a set at once, with Undo to put it back where it was', async () => {
@@ -264,13 +308,13 @@ describe('SessionPage (the Workout tab)', () => {
     await stable(f);
     expect((await draft()).entries[0].sets).toEqual(sets);
 
-    // From the composer too, while changing it.
+    // From the set itself too, while it's open.
     button(el, 'Edit set 3: 3 × 100 kg')!.click();
     await stable(f);
     button(el, 'Remove set 3')!.click();
     await stable(f);
     expect((await draft()).entries[0].sets).toEqual([sets[0], sets[1]]);
-    expect(text(composer(el)!.querySelector('.which'))).toBe('Set 3');
+    expect(which(el)).toBe('Set 3');
   });
 
   it('adds exercises as you go, and goes back to an earlier one for another set', async () => {
@@ -283,20 +327,22 @@ describe('SessionPage (the Workout tab)', () => {
     expect(text(overlay().querySelector('h2'))).toBe('Add an exercise');
     await pick(f, 'forearm plank');
     expect(timeline(el).map(([name]) => name)).toEqual(['Barbell Back Squat', 'Forearm Plank']);
-    // The composer moves to the new exercise, with a stepper for how it's logged.
-    expect(text(composer(el)!.querySelector('.name'))).toBe('Forearm Plank');
-    expect(field(el, 'Time in min:sec')).not.toBeNull();
-    typeInto(field(el, 'Time in min:sec'), '1:30');
-    await stable(f);
+    // The open set moves to the new exercise, with dials for how it's logged.
+    expect(openIn(el)).toBe('Forearm Plank');
+    expect(text(open(el)!.querySelector('.joiner'))).toBe(':');
+    await dialTo(f, el, 'Minutes', '1');
+    await dialTo(f, el, 'Seconds', '30');
     button(el, 'Log set 1')!.click();
     await stable(f);
     expect((await draft()).entries[1].sets[0].seconds).toBe(90);
 
-    // Another squat set: the composer goes back to it.
+    // Another squat set: it opens there instead, and the plank offers "Add set".
     button(el, 'Add set: Barbell Back Squat')!.click();
     await stable(f);
-    expect(text(composer(el)!.querySelector('.name'))).toBe('Barbell Back Squat');
+    expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
+    expect(openIn(el)).toBe('Barbell Back Squat');
     expect(text(el.querySelector('.block.current h3'))).toBe('Barbell Back Squat');
+    expect(button(el, 'Add set: Forearm Plank')).toBeDefined();
     button(el, 'Log set 2')!.click();
     await stable(f);
     expect((await draft()).entries.map((e) => e.sets.length)).toEqual([2, 1]);
@@ -309,7 +355,7 @@ describe('SessionPage (the Workout tab)', () => {
     const before = (await draft()).entries;
     const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
     const { f, el } = await render();
-    expect(text(composer(el)!.querySelector('.name'))).toBe('Forearm Plank');
+    expect(openIn(el)).toBe('Forearm Plank');
 
     button(el, 'Remove Barbell Back Squat')!.click();
     await stable(f);
@@ -325,7 +371,7 @@ describe('SessionPage (the Workout tab)', () => {
     button(el, 'Remove Forearm Plank')!.click();
     await stable(f);
     expect(text(el.querySelector('.first h2'))).toBe('What’s first?');
-    expect(composer(el)).toBeNull();
+    expect(el.querySelector('pch-set-editor')).toBeNull();
   });
 
   it('Finish shares the workout and opens what it came to', async () => {
