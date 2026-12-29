@@ -31,12 +31,13 @@ import { LogEditor } from './log-editor';
 import { WorkoutTimeline } from './workout-timeline';
 
 /**
- * One of your finished workouts: what it added up to, what it's worth in
- * each Crate, and its timeline. It stays yours to correct: tap a set to
+ * One of your workouts: what it added up to, what it's worth in each
+ * Crate, and its timeline. It stays yours to correct: tap a set to
  * change it, swipe one away, add a set or an exercise, or fix when it
  * happened and how long it took. Every change is shared again at once.
  *
- * A workout still under way lives on the Workout tab, so its id leads there.
+ * One left unfinished from before workouts were logged by the day is
+ * settled on the Workout tab, so its id leads there.
  */
 @Component({
   selector: 'pch-log-page',
@@ -166,7 +167,7 @@ export class LogPage {
   }
 
   constructor() {
-    // Still under way: it's logged on the Workout tab.
+    // Never finished: the Workout tab shares it as it stands.
     effect(() => {
       const log = this.log();
       if (log && this.mine() && !isSubmitted(log)) {

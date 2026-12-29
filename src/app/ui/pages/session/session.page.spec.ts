@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
 
 import { DEMO_PEACH_ID } from '../../../data/demo/demo-seeder';
@@ -10,6 +11,7 @@ import { isSubmitted, setLog, WorkoutLog } from '../../../domain/models/workout-
 import { AppState } from '../../../state/app-state';
 import { CLOCK } from '../../../state/tokens';
 import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../../../testing/test-app';
+import { Fmt } from '../../format';
 import { SessionPage } from './session.page';
 
 @Component({ template: '' })
@@ -34,7 +36,10 @@ describe('SessionPage (the Workout tab)', () => {
     });
   });
 
-  afterEach(() => TestBed.inject(MatBottomSheet).dismiss());
+  afterEach(() => {
+    TestBed.inject(MatBottomSheet).dismiss();
+    TestBed.inject(MatDialog).closeAll();
+  });
 
   async function render() {
     const f = TestBed.createComponent(SessionPage);
@@ -51,14 +56,25 @@ describe('SessionPage (the Workout tab)', () => {
   }
 
   const logging = () => backend.container.loggingService;
-  const draft = async (): Promise<WorkoutLog> => (await logging().currentLog(DEMO_PEACH_ID))!;
   const squat = () => loggableFromCatalog(backend.container.catalog.require('bb-back-squat'));
-  const plank = () => loggableFromCatalog(backend.container.catalog.require('bw-forearm-plank'));
-
-  /** A workout under way with a squat in it, before the page opens. */
-  async function underWay(): Promise<WorkoutLog> {
-    const log = await logging().startLog(DEMO_PEACH_ID, now);
-    return logging().addExercise(log.id, squat());
+  const myLogs = () => backend.container.logs.forPeach(DEMO_PEACH_ID);
+  /** What's logged on a day, earliest first. */
+  const logsOn = async (iso: string) =>
+    (await myLogs())
+      .filter((l) => l.startedAt.toISOString().startsWith(iso))
+      .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  /** Today's log: the seeded morning session, and whatever a test adds to it. */
+  const todays = async (): Promise<WorkoutLog> => (await logsOn('2026-10-12'))[0];
+  const entry = async (name: string) =>
+    (await todays()).entries.find((e) => e.exerciseName === name)!;
+  /** Squat sets logged today as they happened, a minute apart, before the page opens. */
+  async function squatted(...reps: number[]): Promise<void> {
+    const log = await todays();
+    for (const r of reps) {
+      await logging().logSet(log.id, squat(), setLog({ reps: r, loadKg: 100, at: now }), now);
+      later(60);
+    }
+    later(-60);
   }
 
   const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
@@ -102,60 +118,158 @@ describe('SessionPage (the Workout tab)', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await stable(f);
   };
-  /** Each exercise on the timeline: its name, then its sets as they read. */
+  /** The day's timeline. */
+  const day = (el: HTMLElement) => el.querySelector<HTMLElement>('pch-workout-timeline.day');
+  /** Each exercise on it: its name, then its sets as they read. */
   const timeline = (el: HTMLElement) =>
-    Array.from(el.querySelectorAll('pch-workout-timeline .block')).map((b) => [
+    Array.from(day(el)?.querySelectorAll('.block') ?? []).map((b) => [
       text(b.querySelector('h3')),
       ...Array.from(b.querySelectorAll('.set .what')).map(text),
     ]);
+  const names = (el: HTMLElement) => timeline(el).map(([name]) => name);
+  /** The sets of one exercise on it. */
+  const setsOf = (el: HTMLElement, name: string) =>
+    timeline(el)
+      .find(([n]) => n === name)
+      ?.slice(1);
+  /** When each exercise started, as its time button reads. */
+  const times = (el: HTMLElement) =>
+    Array.from(day(el)?.querySelectorAll('.block .time') ?? []).map(text);
+  /** The days on the strip. */
+  const days = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('pch-day-strip [role=radio]'));
+  const dayNamed = (el: HTMLElement, name: string) =>
+    days(el).find((d) => d.getAttribute('aria-label')!.startsWith(name))!;
+  const picked = (el: HTMLElement) =>
+    days(el)
+      .filter((d) => d.getAttribute('aria-checked') === 'true')
+      .map((d) => d.getAttribute('aria-label'));
+  /** The day shown: its title, then what's under it. */
+  const dayHead = (el: HTMLElement) =>
+    [el.querySelector('.day-head h2'), el.querySelector('.day-head p')].map(text);
+  const toasts = () =>
+    vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
 
-  it('with nothing under way, offers to start, over this week and the latest workouts', async () => {
+  it('opens on today: the strip of days, and today’s timeline', async () => {
     const { el } = await render();
     expect(text(el.querySelector('h1'))).toBe('Workout');
-    expect(text(el.querySelector('.subtitle'))).toBe('Monday, October 12');
-    expect(text(el.querySelector('.hero h2'))).toBe('Ready when you are');
-    expect(button(el, 'Start workout')).toBeDefined();
-    expect(el.querySelector('pch-set-editor')).toBeNull();
-    expect(el.querySelector('pch-workout-timeline')).toBeNull();
-
-    const tiles = Array.from(el.querySelectorAll('pch-stat-tiles .tile')).map((t) =>
-      [t.querySelector('.value'), t.querySelector('.label')].map(text).join(' '),
+    // The strip runs up to today, which is picked without being asked.
+    expect(days(el).at(-1)!.getAttribute('aria-label')).toBe(
+      'Monday, October 12, today, workout logged',
     );
-    expect(tiles).toEqual(['1 Workout', '9 Sets', '60 min Active time']);
-    // The latest finished workouts, each opening on its own page.
-    const recent = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[pch-list-row]'));
-    expect(recent).toHaveLength(3);
-    expect(text(recent[0])).toContain('Mon, Oct 12 · 7:00 AM');
-    expect(text(recent[0])).toContain('3 exercises · 9 sets · 1:00:00');
-    const [latest] = (await backend.container.logs.forPeach(DEMO_PEACH_ID)).filter(isSubmitted);
-    expect(recent[0].getAttribute('href')).toBe(`/log/${latest.id}`);
-    expect(el.querySelector('a[href="/you?view=history"]')).not.toBeNull();
+    expect(picked(el)).toEqual(['Monday, October 12, today, workout logged']);
+    expect(text(days(el).at(-1))).toBe('Mon12');
+    // A fortnight back at least, a month's name where it starts.
+    expect(days(el).length).toBeGreaterThanOrEqual(14);
+    expect(text(el.querySelector('pch-day-strip .month'))).toBe('Sep');
+    // Days with something logged are marked; a day without says only its date.
+    expect(dayNamed(el, 'Sunday, October 11').getAttribute('aria-label')).toBe(
+      'Sunday, October 11',
+    );
+    expect(dayNamed(el, 'Sunday, October 11').querySelector('.mark.on')).toBeNull();
+    expect(dayNamed(el, 'Friday, October 9').querySelector('.mark.on')).not.toBeNull();
+
+    // Today's timeline: what was logged this morning, each exercise with when it started.
+    const morning = await todays();
+    expect(dayHead(el)).toEqual(['Today', 'Monday, October 12 · 3 exercises · 9 sets · 60 min']);
+    expect(names(el)).toEqual(morning.entries.map((e) => e.exerciseName));
+    expect(times(el)).toEqual(['7:00 AM', '7:08 AM', '7:16 AM']);
+    expect(el.querySelectorAll('pch-workout-timeline')).toHaveLength(1);
+
+    // There is nothing to start, finish or open: no clock, no summary card, and,
+    // hours after the last of it, no set waiting.
+    expect(el.querySelector('[role=timer]')).toBeNull();
+    for (const gone of ['Start workout', 'Finish', 'Discard workout']) {
+      expect(button(el, gone)).toBeUndefined();
+    }
+    expect(el.querySelector('a[href^="/log/"]')).toBeNull();
+    expect(el.querySelector('pch-set-editor')).toBeNull();
+    expect(el.querySelector('.now')).toBeNull();
+    expect(button(el, 'Add exercise')).toBeDefined();
   });
 
-  it('starting picks the first exercise; nothing starts without one', async () => {
+  it('shows another day’s timeline when it’s picked, and today again', async () => {
     const { f, el } = await render();
-    button(el, 'Start workout')!.click();
+    dayNamed(el, 'Friday, October 9').click();
     await stable(f);
-    expect(text(overlay().querySelector('h2'))).toBe('First exercise');
+    expect(picked(el)).toEqual(['Friday, October 9, workout logged']);
+    const [friday] = await logsOn('2026-10-09');
+    expect(dayHead(el)).toEqual([
+      'Friday, October 9',
+      [
+        Fmt.count(friday.entries.length, 'exercise'),
+        Fmt.count(
+          friday.entries.reduce((n, e) => n + e.sets.length, 0),
+          'set',
+        ),
+        `${friday.durationSeconds / 60} min`,
+      ].join(' · '),
+    ]);
+    expect(names(el)).toEqual(friday.entries.map((e) => e.exerciseName));
+    // The address keeps the day, so coming back to the tab lands on it.
+    expect(TestBed.inject(Router).url).toBe('/?day=2026-10-09');
+
+    // It's edited like today: a set opens where it is.
+    day(el)!.querySelector<HTMLButtonElement>('.set button.open')!.click();
+    await stable(f);
+    expect(which(el)).toBe('Editing set 1');
+    button(el, 'Cancel editing')!.click();
+    await stable(f);
+    expect(open(el)).toBeNull();
+
+    // A day with nothing on it says so, and takes an exercise like any other.
+    dayNamed(el, 'Sunday, October 11').click();
+    await stable(f);
+    expect(dayHead(el)).toEqual(['Yesterday', 'Sunday, October 11 · Nothing logged']);
+    expect(day(el)).toBeNull();
+    expect(button(el, 'Add exercise')).toBeDefined();
+
+    // The arrow keys move along the strip.
+    const key = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+    dayNamed(el, 'Sunday, October 11').dispatchEvent(key);
+    await stable(f);
+    expect(dayHead(el)[0]).toBe('Today');
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('opens on the day in the address, and on today when it makes no sense', async () => {
+    const f = TestBed.createComponent(SessionPage);
+    f.componentRef.setInput('day', '2026-10-09');
+    await stable(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(dayHead(el)[0]).toBe('Friday, October 9');
+    for (const nonsense of ['2026-10-13', '2020-01-01', 'friday']) {
+      f.componentRef.setInput('day', nonsense);
+      await stable(f);
+      expect(dayHead(el)[0]).toBe('Today');
+    }
+  });
+
+  it('a today with nothing on it asks what’s first', async () => {
+    await logging().deleteLog((await todays()).id, DEMO_PEACH_ID);
+    const { el } = await render();
+    expect(dayHead(el)).toEqual(['Today', 'Monday, October 12']);
+    expect(text(el.querySelector('.first h3'))).toBe('What’s first?');
+    expect(days(el).at(-1)!.getAttribute('aria-label')).toBe('Monday, October 12, today');
+    expect(button(el, 'Add exercise')).toBeDefined();
+  });
+
+  it('logs a set at a time: the exercise joins the day with its first, timed from when it was added', async () => {
+    const { f, el } = await render();
+    const morning = await todays();
+    button(el, 'Add exercise')!.click();
+    await stable(f);
+    expect(text(overlay().querySelector('h2'))).toBe('Add an exercise');
     // Closing the picker leaves things as they were.
     TestBed.inject(MatBottomSheet).dismiss();
     await stable(f);
-    expect(await logging().currentLog(DEMO_PEACH_ID)).toBeNull();
+    expect(names(el)).toHaveLength(3);
 
-    button(el, 'Start workout')!.click();
+    button(el, 'Add exercise')!.click();
     await stable(f);
     await pick(f, 'barbell back squat');
-    const log = await draft();
-    expect(log.entries.map((e) => [e.exerciseName, e.sets.length])).toEqual([
-      ['Barbell Back Squat', 0],
-    ]);
-    expect(log.timerStartedAt).toEqual(now);
-
-    // The workout is on: its clock, its timeline, and the first set ready to log.
-    expect(text(el.querySelector('.clock'))).toBe('0:00');
-    expect(timeline(el)).toEqual([['Barbell Back Squat']]);
-    expect(text(el.querySelector('.now'))).toBe('Ready for your first set');
-    // The first set is open on the timeline, under its exercise, on dials.
+    // It's at the end of the timeline with its first set open on dials. Nothing is saved yet.
+    expect(names(el).at(-1)).toBe('Barbell Back Squat');
     expect(openIn(el)).toBe('Barbell Back Squat');
     expect(which(el)).toBe('Set 1');
     expect(open(el)!.getAttribute('aria-label')).toBe('Barbell Back Squat, set 1');
@@ -164,28 +278,19 @@ describe('SessionPage (the Workout tab)', () => {
         d.getAttribute('aria-label'),
       ),
     ).toEqual(['Reps', 'Weight in kg']);
-    expect(button(el, 'Log set 1')).toBeDefined();
-    // The timeline is the only place a set is entered.
     expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
-    // Nothing to finish yet.
-    expect(button(el, 'Finish')!.disabled).toBe(true);
-  });
+    expect(await todays()).toEqual(morning);
 
-  it('logs sets one tap at a time, each on the timeline with the rest before it', async () => {
-    await underWay();
-    const { f, el } = await render();
     await dialTo(f, el, 'Reps', '5');
     await dialTo(f, el, 'Weight in kg', '100');
-
     later(60);
     button(el, 'Log set 1')!.click();
     await stable(f);
-    // The set is on the timeline and the next is open under it, the dials
-    // where they were: repeating a set is a tap.
-    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg']]);
+    // The set is a row and the next is open under it, the dials where they
+    // were: repeating a set is a tap.
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg']);
     expect(which(el)).toBe('Set 2');
-    expect(on(el, 'Reps')).toBe('5');
-    expect(on(el, 'Weight in kg')).toBe('100');
+    expect([on(el, 'Reps'), on(el, 'Weight in kg')]).toEqual(['5', '100']);
     later(150);
     button(el, 'Log set 2')!.click();
     await stable(f);
@@ -197,19 +302,32 @@ describe('SessionPage (the Workout tab)', () => {
     button(el, 'Log set 3')!.click();
     await stable(f);
 
-    const log = await draft();
-    expect(log.entries[0].sets).toEqual([
+    // Saved on today's log, and shared, with no finishing: the exercise from
+    // when it was added, each set from when it was logged.
+    const log = await todays();
+    expect(log.id).toBe(morning.id);
+    expect(isSubmitted(log)).toBe(true);
+    const added = log.entries.at(-1)!;
+    expect(log.entries).toHaveLength(4);
+    expect(added.at).toEqual(FIXED_NOW);
+    expect(added.sets).toEqual([
       setLog({ reps: 5, loadKg: 100, at: new Date(FIXED_NOW.getTime() + 60_000) }),
       setLog({ reps: 5, loadKg: 100, at: new Date(FIXED_NOW.getTime() + 210_000) }),
       setLog({ reps: 4, loadKg: 102.5, at: new Date(FIXED_NOW.getTime() + 395_000) }),
     ]);
-    expect(timeline(el)).toEqual([
-      ['Barbell Back Squat', '5 × 100 kg', '5 × 100 kg', '4 × 102.5 kg'],
-    ]);
-    const gaps = Array.from(el.querySelectorAll('.set')).map((s) => text(s.querySelector('.gap')));
-    expect(gaps.slice(0, 3)).toEqual([undefined, 'timer 2:30', 'timer 3:05']);
+    // The time it took adds up as it's logged.
+    expect(log.durationSeconds).toBe(morning.durationSeconds + 395);
+    expect(dayHead(el)[1]).toBe('Monday, October 12 · 4 exercises · 12 sets · 67 min');
+
+    expect(times(el).at(-1)).toBe('9:00 AM');
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg', '5 × 100 kg', '4 × 102.5 kg']);
+    const block = open(el)!.closest('.block')!;
+    const gaps = Array.from(block.querySelectorAll('.set')).map((s) =>
+      text(s.querySelector('.gap')),
+    );
+    expect(gaps).toEqual([undefined, 'timer 2:30', 'timer 3:05']);
     // The open set comes after the ones logged, in the same card.
-    const rows = Array.from(el.querySelectorAll('.block pch-list-card pch-card > *'));
+    const rows = Array.from(block.querySelectorAll('pch-list-card pch-card > *'));
     expect(rows.map((r) => r.tagName.toLowerCase())).toEqual([
       'pch-swipe-row',
       'pch-swipe-row',
@@ -217,40 +335,58 @@ describe('SessionPage (the Workout tab)', () => {
       'pch-set-editor',
     ]);
     expect(which(el)).toBe('Set 4');
-    expect(button(el, 'Finish')!.disabled).toBe(false);
 
-    // "Now" counts up from the last set.
+    // The timeline ends with how long since the last set.
     later(42);
     f.componentInstance['tick'].set(now);
     await stable(f);
     expect(text(el.querySelector('.now'))).toBe('Resting · 0:42');
   });
 
+  it('while you’re at it the next set is open without asking; later, or put away, it isn’t', async () => {
+    await squatted(5);
+    later(600);
+    const first = await render();
+    expect(openIn(first.el)).toBe('Barbell Back Squat');
+    expect(which(first.el)).toBe('Set 2');
+    expect(text(first.el.querySelector('.now'))).toBe('Resting · 10:00');
+    // Closing it leaves the timeline as it is until a set is asked for.
+    button(first.el, 'Close')!.click();
+    await stable(first.f);
+    expect(open(first.el)).toBeNull();
+    button(first.el, 'Add set: Barbell Back Squat')!.click();
+    await stable(first.f);
+    expect(which(first.el)).toBe('Set 2');
+    first.f.destroy();
+
+    // Hours on, it's a day's record, not a workout going on.
+    later(2 * 3600);
+    const { el } = await render();
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg']);
+    expect(open(el)).toBeNull();
+    expect(el.querySelector('.now')).toBeNull();
+  });
+
   it('starts each exercise from last time’s numbers, and says what they were', async () => {
-    const [latest] = (await backend.container.logs.forPeach(DEMO_PEACH_ID)).filter(isSubmitted);
-    const before = latest.entries[0];
-    const log = await logging().startLog(DEMO_PEACH_ID, now);
-    await logging().addExercise(log.id, {
-      id: before.exerciseId,
-      name: before.exerciseName,
-      track: before.track,
-      takesLoad: before.takesLoad,
-      distanceKind: before.distanceKind,
-    });
+    const [friday] = await logsOn('2026-10-09');
+    const before = friday.entries[0];
     const { f, el } = await render();
-    expect(text(el.querySelector('.block .titles'))).toContain('Last time: 3 sets');
-    expect(which(el)).toBe('Set 1');
+    button(el, 'Add exercise')!.click();
+    await stable(f);
+    await pick(f, before.exerciseName);
+    expect(openIn(el)).toBe(before.exerciseName);
     expect(text(open(el)!.querySelector('.hint'))).toMatch(/^Last time: /);
     button(el, 'Log set 1')!.click();
     await stable(f);
-    const { reps, loadKg, seconds, meters } = (await draft()).entries[0].sets[0];
-    expect({ reps, loadKg, seconds, meters }).toEqual(before.sets[0]);
+    expect(text(open(el)!.closest('.block')!.querySelector('.titles'))).toContain(
+      'Last time: 3 sets',
+    );
+    const { reps, loadKg, seconds, meters } = (await entry(before.exerciseName)).sets[0];
+    expect({ reps, loadKg, seconds, meters }).toEqual({ ...before.sets[0], at: undefined });
   });
 
   it('changes a set in place: tap it, fix the numbers, save', async () => {
-    const started = await underWay();
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), later(120));
+    await squatted(5, 5);
     const { f, el } = await render();
 
     button(el, 'Edit set 1: 5 × 100 kg')!.click();
@@ -259,7 +395,7 @@ describe('SessionPage (the Workout tab)', () => {
     expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
     expect(which(el)).toBe('Editing set 1');
     expect(open(el)!.nextElementSibling?.tagName.toLowerCase()).toBe('pch-swipe-row');
-    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg']]);
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg']);
     expect([on(el, 'Reps'), on(el, 'Weight in kg')]).toEqual(['5', '100']);
     // The next set waits behind "Add set" meanwhile.
     expect(button(el, 'Add set: Barbell Back Squat')).toBeDefined();
@@ -268,9 +404,9 @@ describe('SessionPage (the Workout tab)', () => {
     // Leaving it alone changes nothing.
     button(el, 'Cancel editing')!.click();
     await stable(f);
-    expect((await draft()).entries[0].sets[0].reps).toBe(5);
+    expect((await entry('Barbell Back Squat')).sets[0].reps).toBe(5);
     expect(which(el)).toBe('Set 3');
-    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg', '5 × 100 kg']]);
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg', '5 × 100 kg']);
 
     button(el, 'Edit set 1: 5 × 100 kg')!.click();
     await stable(f);
@@ -278,149 +414,228 @@ describe('SessionPage (the Workout tab)', () => {
     await dialTo(f, el, 'Weight in kg', '90');
     button(el, 'Save set')!.click();
     await stable(f);
-    const [first, second] = (await draft()).entries[0].sets;
+    const [first, second] = (await entry('Barbell Back Squat')).sets;
     // Its numbers change; when it was done doesn't.
     expect(first).toEqual(setLog({ reps: 8, loadKg: 90, at: FIXED_NOW }));
     expect(second.reps).toBe(5);
-    expect(timeline(el)).toEqual([['Barbell Back Squat', '8 × 90 kg', '5 × 100 kg']]);
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['8 × 90 kg', '5 × 100 kg']);
     // Back to the next set, from the numbers of the last one.
     expect(which(el)).toBe('Set 3');
     expect(on(el, 'Reps')).toBe('5');
   });
 
   it('removes a set at once, with Undo to put it back where it was', async () => {
-    const started = await underWay();
-    for (const reps of [5, 4, 3]) {
-      await logging().logSet(started.id, squat(), setLog({ reps, loadKg: 100 }), later(60));
-    }
-    const sets = (await draft()).entries[0].sets;
-    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
+    await squatted(5, 4, 3);
+    const sets = (await entry('Barbell Back Squat')).sets;
+    const time = (await todays()).durationSeconds;
+    const toast = toasts();
     const { f, el } = await render();
 
     button(el, 'Remove set 2 of Barbell Back Squat')!.click();
     await stable(f);
-    expect((await draft()).entries[0].sets).toEqual([sets[0], sets[2]]);
+    expect((await entry('Barbell Back Squat')).sets).toEqual([sets[0], sets[2]]);
     expect(toast).toHaveBeenCalledWith(
       'Removed set 2 of Barbell Back Squat.',
       expect.any(Function),
     );
     toast.mock.calls[0][1]!();
     await stable(f);
-    expect((await draft()).entries[0].sets).toEqual(sets);
+    expect((await entry('Barbell Back Squat')).sets).toEqual(sets);
+    // Putting a set back isn't time spent on it.
+    expect((await todays()).durationSeconds).toBe(time);
 
     // From the set itself too, while it's open.
     button(el, 'Edit set 3: 3 × 100 kg')!.click();
     await stable(f);
     button(el, 'Remove set 3')!.click();
     await stable(f);
-    expect((await draft()).entries[0].sets).toEqual([sets[0], sets[1]]);
+    expect((await entry('Barbell Back Squat')).sets).toEqual([sets[0], sets[1]]);
     expect(which(el)).toBe('Set 3');
+
+    // An exercise goes with its last set, and comes back with it.
+    for (const n of [2, 1]) {
+      button(el, `Remove set ${n} of Barbell Back Squat`)!.click();
+      await stable(f);
+    }
+    expect(names(el)).not.toContain('Barbell Back Squat');
+    toast.mock.calls.at(-1)![1]!();
+    await stable(f);
+    expect(setsOf(el, 'Barbell Back Squat')).toEqual(['5 × 100 kg']);
   });
 
-  it('adds exercises as you go, and goes back to an earlier one for another set', async () => {
-    const started = await underWay();
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
+  it('the last set of a day takes its log with it, and Undo brings the day back', async () => {
+    await logging().deleteLog((await todays()).id, DEMO_PEACH_ID);
+    const started = await logging().startDay(
+      DEMO_PEACH_ID,
+      squat(),
+      setLog({ reps: 5, loadKg: 100, at: now }),
+      now,
+      now,
+    );
+    const toast = toasts();
+    const { f, el } = await render();
+    expect(names(el)).toEqual(['Barbell Back Squat']);
+
+    button(el, 'Remove set 1 of Barbell Back Squat')!.click();
+    await stable(f);
+    expect(await logsOn('2026-10-12')).toEqual([]);
+    expect(text(el.querySelector('.first h3'))).toBe('What’s first?');
+    expect(toast).toHaveBeenCalledWith(
+      'Removed set 1 of Barbell Back Squat.',
+      expect.any(Function),
+    );
+    toast.mock.calls[0][1]!();
+    await stable(f);
+    expect(await logsOn('2026-10-12')).toEqual([started]);
+    expect(names(el)).toEqual(['Barbell Back Squat']);
+
+    // The same goes for its only exercise.
+    button(el, 'Remove Barbell Back Squat')!.click();
+    await stable(f);
+    expect(await logsOn('2026-10-12')).toEqual([]);
+    expect(toast).toHaveBeenLastCalledWith('Removed Barbell Back Squat.', expect.any(Function));
+    toast.mock.calls.at(-1)![1]!();
+    await stable(f);
+    expect(await logsOn('2026-10-12')).toEqual([started]);
+  });
+
+  it('goes back to an earlier exercise for another set, from Add set or the picker', async () => {
+    const morning = await todays();
+    const [goblet, , plank] = morning.entries;
     const { f, el } = await render();
 
-    button(el, 'Add exercise')!.click();
-    await stable(f);
-    expect(text(overlay().querySelector('h2'))).toBe('Add an exercise');
-    await pick(f, 'forearm plank');
-    expect(timeline(el).map(([name]) => name)).toEqual(['Barbell Back Squat', 'Forearm Plank']);
-    // The open set moves to the new exercise, with dials for how it's logged.
-    expect(openIn(el)).toBe('Forearm Plank');
-    expect(text(open(el)!.querySelector('.joiner'))).toBe(':');
-    await dialTo(f, el, 'Minutes', '1');
-    await dialTo(f, el, 'Seconds', '30');
-    button(el, 'Log set 1')!.click();
-    await stable(f);
-    expect((await draft()).entries[1].sets[0].seconds).toBe(90);
-
-    // Another squat set: it opens there instead, and the plank offers "Add set".
-    button(el, 'Add set: Barbell Back Squat')!.click();
+    button(el, `Add set: ${goblet.exerciseName}`)!.click();
     await stable(f);
     expect(el.querySelectorAll('pch-set-editor')).toHaveLength(1);
-    expect(openIn(el)).toBe('Barbell Back Squat');
-    expect(text(el.querySelector('.block.current h3'))).toBe('Barbell Back Squat');
-    expect(button(el, 'Add set: Forearm Plank')).toBeDefined();
-    button(el, 'Log set 2')!.click();
+    expect(openIn(el)).toBe(goblet.exerciseName);
+    expect(text(el.querySelector('.block.current h3'))).toBe(goblet.exerciseName);
+    expect(which(el)).toBe('Set 4');
+
+    // Picking an exercise that's already on the day opens its next set, with its dials.
+    button(el, 'Add exercise')!.click();
     await stable(f);
-    expect((await draft()).entries.map((e) => e.sets.length)).toEqual([2, 1]);
+    await pick(f, plank.exerciseName);
+    expect(names(el)).toEqual(morning.entries.map((e) => e.exerciseName));
+    expect(openIn(el)).toBe(plank.exerciseName);
+    expect(which(el)).toBe('Set 4');
+    expect(text(open(el)!.querySelector('.joiner'))).toBe(':');
+    expect(button(el, `Add set: ${goblet.exerciseName}`)).toBeDefined();
+    await dialTo(f, el, 'Minutes', '1');
+    await dialTo(f, el, 'Seconds', '30');
+    button(el, 'Log set 4')!.click();
+    await stable(f);
+    expect((await entry(plank.exerciseName)).sets.at(-1)).toEqual(
+      setLog({ seconds: 90, at: FIXED_NOW }),
+    );
+    // Hours after the morning's work, that isn't time spent on it.
+    expect((await todays()).durationSeconds).toBe(morning.durationSeconds);
   });
 
   it('removes an exercise and its sets at once, with Undo', async () => {
-    const started = await underWay();
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
-    await logging().logSet(started.id, plank(), setLog({ seconds: 60 }), later(90));
-    const before = (await draft()).entries;
-    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
+    const before = (await todays()).entries;
+    const toast = toasts();
     const { f, el } = await render();
-    expect(openIn(el)).toBe('Forearm Plank');
 
-    button(el, 'Remove Barbell Back Squat')!.click();
+    button(el, `Remove ${before[0].exerciseName}`)!.click();
     await stable(f);
-    expect((await draft()).entries.map((e) => e.exerciseName)).toEqual(['Forearm Plank']);
-    expect(toast).toHaveBeenCalledWith('Removed Barbell Back Squat.', expect.any(Function));
+    expect((await todays()).entries).toEqual(before.slice(1));
+    expect(names(el)).toEqual(before.slice(1).map((e) => e.exerciseName));
+    expect(toast).toHaveBeenCalledWith(`Removed ${before[0].exerciseName}.`, expect.any(Function));
     toast.mock.calls[0][1]!();
     await stable(f);
-    expect((await draft()).entries).toEqual(before);
-
-    // With the last one gone, the workout asks what's first again.
-    button(el, 'Remove Barbell Back Squat')!.click();
-    await stable(f);
-    button(el, 'Remove Forearm Plank')!.click();
-    await stable(f);
-    expect(text(el.querySelector('.first h2'))).toBe('What’s first?');
-    expect(el.querySelector('pch-set-editor')).toBeNull();
+    expect((await todays()).entries).toEqual(before);
   });
 
-  it('Finish shares the workout and opens what it came to', async () => {
-    const started = await underWay();
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
-    // An exercise added and never done isn't part of the workout.
-    await logging().addExercise(started.id, plank());
-    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
+  it('corrects when an exercise started: tap its time', async () => {
+    const before = await todays();
+    const [goblet, bench, plank] = before.entries.map((e) => e.exerciseName);
     const { f, el } = await render();
-    later(1500);
-    button(el, 'Finish')!.click();
+    const time = button(el, `${bench}, started 7:08 AM: change the time`)!;
+    expect(text(time)).toBe('7:08 AM');
+    time.click();
+    await stable(f);
+    expect(text(overlay().querySelector('h2'))).toBe(bench);
+    const input = overlay().querySelector<HTMLInputElement>('input[type=time]')!;
+    expect(input.value).toBe('07:08');
+    input.value = '06:30';
+    input.dispatchEvent(new Event('input'));
+    await stable(f);
+    button(overlay(), 'Save')!.click();
     await stable(f);
 
-    const log = (await backend.container.logs.getById(started.id))!;
+    // It moves to its place on the timeline, and the day starts when it does.
+    const log = await todays();
+    expect(log.entries.map((e) => e.exerciseName)).toEqual([bench, goblet, plank]);
+    expect(Fmt.time((await entry(bench)).at!)).toBe('6:30 AM');
+    expect(log.startedAt).toEqual((await entry(bench)).at);
+    expect(names(el)).toEqual([bench, goblet, plank]);
+    expect(times(el)).toEqual(['6:30 AM', '7:00 AM', '7:16 AM']);
+    // What was logged is as it was.
+    expect(log.entries.find((e) => e.exerciseName === bench)!.sets).toEqual(before.entries[1].sets);
+
+    // Not in the future, though.
+    button(el, `${plank}, started 7:16 AM: change the time`)!.click();
+    await stable(f);
+    const again = overlay().querySelector<HTMLInputElement>('input[type=time]')!;
+    again.value = '23:00';
+    again.dispatchEvent(new Event('input'));
+    await stable(f);
+    button(overlay(), 'Save')!.click();
+    await stable(f);
+    expect(times(el)).toEqual(['6:30 AM', '7:00 AM', '7:16 AM']);
+  });
+
+  it('logs to any other day the same way: its first set starts that day’s log', async () => {
+    const { f, el } = await render();
+    dayNamed(el, 'Sunday, October 11').click();
+    await stable(f);
+    button(el, 'Add exercise')!.click();
+    await stable(f);
+    await pick(f, 'barbell back squat');
+    expect(openIn(el)).toBe('Barbell Back Squat');
+    expect(await logsOn('2026-10-11')).toEqual([]);
+    await dialTo(f, el, 'Reps', '5');
+    button(el, 'Log set 1')!.click();
+    await stable(f);
+
+    const [log] = await logsOn('2026-10-11');
     expect(isSubmitted(log)).toBe(true);
-    expect(log.durationSeconds).toBe(1500);
     expect(log.sharedWith).toHaveLength(2);
-    expect(log.entries.map((e) => e.exerciseName)).toEqual(['Barbell Back Squat']);
-    expect(toast).toHaveBeenCalledWith('Workout logged. Nice work.');
-    expect(TestBed.inject(Router).url).toBe(`/log/${log.id}`);
+    // The exercise is put at this time of day, there to be corrected; the
+    // set wasn't logged as it happened, so it isn't timed, and counts no time.
+    expect(log.startedAt.toISOString()).toBe('2026-10-11T09:00:00.000Z');
+    expect(log.entries).toHaveLength(1);
+    expect(log.entries[0].at).toEqual(log.startedAt);
+    expect(log.entries[0].sets).toEqual([setLog({ reps: 5 })]);
+    expect(log.durationSeconds).toBe(0);
+
+    expect(dayHead(el)).toEqual(['Yesterday', 'Sunday, October 11 · 1 exercise · 1 set']);
+    expect(times(el)).toEqual(['9:00 AM']);
+    expect(dayNamed(el, 'Sunday, October 11').querySelector('.mark.on')).not.toBeNull();
+    // The next set is open, to carry on.
+    expect(which(el)).toBe('Set 2');
+    expect(el.querySelector('.now')).toBeNull();
+    // Today is as it was.
+    dayNamed(el, 'Monday, October 12').click();
+    await stable(f);
+    expect(open(el)).toBeNull();
+    expect(names(el)).toHaveLength(3);
   });
 
-  it('discards a workout at once, with Undo to carry on', async () => {
-    const started = await underWay();
-    await logging().logSet(started.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
-    const toast = vi.spyOn(TestBed.inject(AppState), 'toast').mockImplementation(() => undefined);
-    const { f, el } = await render();
-    button(el, 'Discard workout')!.click();
-    await stable(f);
-    expect(await logging().currentLog(DEMO_PEACH_ID)).toBeNull();
-    expect(text(el.querySelector('.hero h2'))).toBe('Ready when you are');
-    expect(toast).toHaveBeenCalledWith('Workout discarded.', expect.any(Function));
-    toast.mock.calls[0][1]!();
-    await stable(f);
-    expect((await draft()).entries[0].sets).toHaveLength(1);
-    expect(timeline(el)).toEqual([['Barbell Back Squat', '5 × 100 kg']]);
-  });
+  it('a workout left unfinished from before is shared as it stands; an empty one is dropped', async () => {
+    const draft = await logging().startLog(DEMO_PEACH_ID, now);
+    await logging().logSet(draft.id, squat(), setLog({ reps: 5, loadKg: 100 }), now);
+    const { el } = await render();
+    const settled = (await backend.container.logs.getById(draft.id))!;
+    expect(isSubmitted(settled)).toBe(true);
+    expect(settled.sharedWith).toHaveLength(2);
+    // It's on its day, after the morning's, which keeps its own stretch of the timeline.
+    expect(el.querySelectorAll('pch-workout-timeline')).toHaveLength(2);
+    expect(names(el)).toEqual(['Barbell Back Squat']);
+    expect(dayHead(el)[1]).toContain('4 exercises · 10 sets');
 
-  it('the clock runs only while the tab is open', async () => {
-    const started = await underWay();
-    await logging().pauseTimer(started.id, later(600));
-    // An hour away doesn't count.
-    later(3600);
-    const { f, el } = await render();
-    expect((await draft()).timerStartedAt).toEqual(now);
-    expect(text(el.querySelector('.clock'))).toBe('10:00');
-    later(30);
-    f.destroy();
-    await settle();
-    expect(await draft()).toMatchObject({ timerStartedAt: null, durationSeconds: 630 });
+    const empty = await logging().startLog(DEMO_PEACH_ID, now);
+    await render();
+    expect(await backend.container.logs.getById(empty.id)).toBeNull();
   });
 });

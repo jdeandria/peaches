@@ -71,7 +71,7 @@ Peach ──< WorkoutLog (private; shared on submit) ──> copies under each C
 | `Season` | `id` | A tournament: a start Monday and a number of weeks, frozen `participantIds` and frozen `rules` (the category weights). |
 | `Round` | `id` | One week (`weekStart`, a Monday in the Crate's zone). |
 | `Matchup` | `id` | Home vs away for a week (away null = bye). Holds the `MatchupResult` once the week closes. |
-| `WorkoutLog` | `id` | What a Peach did: entries per exercise in the order they were started (each with how it is logged copied in: name, track, load, distance kind), sets, the session clock, notes. One per Peach can be `inProgress`: the workout under way, built a set at a time (an entry may have no sets yet; those are dropped on submit). Belongs to the Peach; `sharedWith` lists the Crates it is shared with. Custom exercises exist only in entries (ids start `custom-`). |
+| `WorkoutLog` | `id` | What a Peach did: entries per exercise in the order they were started (each with how it is logged copied in: name, track, load, distance kind), sets (each with when it was logged, if logged as it happened), when each exercise was started, the session time, notes. A Peach has one per day, `submitted` from its first set. (`inProgress` is a workout left unfinished from before days were logged as they go; the Workout tab submits it.) Belongs to the Peach; `sharedWith` lists the Crates it is shared with. Custom exercises exist only in entries (ids start `custom-`). |
 | `SetLog` | (in an entry) | One set: reps, load (kg), metres, seconds, and `at`, when it was logged if it was logged live (the timeline's times and rests; it doesn't score). |
 
 Derived, never stored: category totals and points, week scores, live
@@ -103,10 +103,14 @@ which of a bot's workouts are done yet.
   weights. Matchups find their logs by Crate and week.
 * **Scoring is raw totals per category**, weighted by the Crate's vote
   (see [SCORING.md](SCORING.md)). A week's score is its workouts' points.
-* **A workout is logged live, a set at a time.** `LoggingService` adds an
-  exercise, logs a set (stamping when), changes or removes one; each is
-  one small write to the Peach's draft log, which the Workout tab watches.
-  The same calls edit a finished workout, rewriting its shared copies.
+* **A day is logged a set at a time, and shared as it goes.**
+  `LoggingService.startDay` makes a day's log from its first set, already
+  submitted; after that it logs a set (stamping when, and adding the time
+  since the last to the session time), changes or removes one, or moves
+  an exercise's time. Each is one small write of the log and its shared
+  copies, which the Workout tab watches. Nothing is started or finished
+  (DECISIONS.md #45); the draft status remains for stored logs, bots and
+  tests, and `settleDrafts` shares what was left unfinished.
 * **Rules are frozen per Season**, so votes never re-score past weeks.
 * **Disputes are scored, not applied**: a struck metric is removed from a
   log when a Crate scores it (`withoutStruck`), so the log itself never
@@ -141,7 +145,7 @@ Three collections are left over from when weeks were planned ahead
 
 Matchup documents carry denormalised `peachIds` and `weekStart` fields so
 "my matchups" is a single collection-group query. A Peach's own
-`workoutLogs` (the one under way included) are readable
+`workoutLogs` are readable
 only by them; submitting (or
 editing a submitted log) writes the log, a copy under each Crate it is
 shared with and each Crate's `exercises` in one batch, and Crate members

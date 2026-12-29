@@ -39,6 +39,8 @@ const monthDayFormat = new Intl.DateTimeFormat(LOCALE, {
   day: 'numeric',
   timeZone: 'UTC',
 });
+const weekdayFormat = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', timeZone: 'UTC' });
+const monthFormat = new Intl.DateTimeFormat(LOCALE, { month: 'short', timeZone: 'UTC' });
 const timeFormat = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit' });
 const integerFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 
@@ -54,6 +56,16 @@ export const Fmt = {
   /** "Mon, Oct 12" */
   day(date: LocalDate): string {
     return dayFormat.format(toUtcDate(date));
+  },
+
+  /** "Mon" */
+  weekday(date: LocalDate): string {
+    return weekdayFormat.format(toUtcDate(date));
+  },
+
+  /** "Oct" */
+  month(date: LocalDate): string {
+    return monthFormat.format(toUtcDate(date));
   },
 
   /** "Monday, October 12" (page headers). */

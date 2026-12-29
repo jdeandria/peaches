@@ -11,7 +11,13 @@ import {
 import { MatIconButton } from '@angular/material/button';
 import { MatTooltip } from '@angular/material/tooltip';
 
-import { ExerciseLogEntry, lastSetAt, loggableFromEntry } from '../../../domain/models/workout-log';
+import {
+  entryStartIn,
+  ExerciseLogEntry,
+  lastSetAt,
+  loggableFromEntry,
+  LONGEST_GAP_SECONDS,
+} from '../../../domain/models/workout-log';
 import { ReducedMotion } from '../../core/motion';
 import { Fmt } from '../../format';
 import { ListCard } from '../../layout/list-card';
@@ -34,7 +40,7 @@ interface SetRow {
 interface Block {
   readonly id: string;
   readonly name: string;
-  /** Null for an exercise picked for a finished workout, until its first set is in. */
+  /** Null for an exercise just picked, until its first set is in. */
   readonly entry: ExerciseLogEntry | null;
   /** When its first set was logged: "6:02 PM". */
   readonly time: string | null;
@@ -47,21 +53,22 @@ interface Block {
 }
 
 /** A rest longer than this isn't a rest: the timeline stops counting. */
-const LONGEST_REST_SECONDS = 3600;
 
 /**
- * A workout as it happened, top to bottom, and the one place it's edited:
- * each exercise in the order it was started, its sets under it, and how
- * long passed between sets logged live.
+ * A day's log as it happened, top to bottom, and the one place it's
+ * edited: each exercise in the order it was started, with the time it
+ * started (tap it to correct it), its sets under it, and how long passed
+ * between sets logged as they happened.
  *
  * One set is open at a time, where it sits: its numbers on dials, with
- * the button that logs or saves it (`SetEditor`). In a workout under way
- * that's the next set of the exercise being done; tap a logged set and it
- * opens in place instead. Swipe a set left to remove it. Each exercise can
- * take another set, or go altogether. The open set is kept in view.
+ * the button that logs or saves it (`SetEditor`). Tap a logged set and it
+ * opens in place; Add set under an exercise opens its next one. Swipe a
+ * set left to remove it. An exercise picked but not done yet shows at the
+ * end with its first set open. The open set is kept in view.
  *
- * What's open, and every change, is the `LogEditor`'s. A workout under way
- * ends with "now": how long since the last set.
+ * What's open, and every change, is the `LogEditor`'s. Given the time
+ * (`now`), today's timeline ends with how long since the last set, for
+ * an hour after it.
  */
 @Component({
   selector: 'pch-workout-timeline',
@@ -74,7 +81,6 @@ const LONGEST_REST_SECONDS = 3600;
           animate.enter="unfold"
           [view]="v"
           [busy]="editor().busy()"
-          [closable]="!editor().live()"
           (turn)="editor().turn($event.dial, $event.value)"
           (commit)="editor().commit()"
           (closed)="editor().close()"
@@ -83,7 +89,7 @@ const LONGEST_REST_SECONDS = 3600;
       }
     </ng-template>
 
-    <ol class="timeline" aria-label="Exercises, in order">
+    <ol class="timeline" [attr.aria-label]="label()">
       @for (b of blocks(); track b.id) {
         <li
           class="block"
@@ -94,8 +100,19 @@ const LONGEST_REST_SECONDS = 3600;
           <span class="dot" aria-hidden="true"></span>
           <div class="head">
             <div class="titles">
-              @if (b.time) {
-                <span class="pch-label-medium muted">{{ b.time }}</span>
+              @if (b.entry; as entry) {
+                <button
+                  type="button"
+                  class="time pch-label-large"
+                  [attr.aria-label]="
+                    b.time
+                      ? b.name + ', started ' + b.time + ': change the time'
+                      : b.name + ': set the time it started'
+                  "
+                  (click)="editor().retime(entry)"
+                >
+                  {{ b.time ?? 'Set time' }}
+                </button>
               }
               <h3 class="pch-title-medium">{{ b.name }}</h3>
               @if (b.note) {
@@ -179,10 +196,10 @@ const LONGEST_REST_SECONDS = 3600;
           </pch-list-card>
         </li>
       }
-      @if (editor().live()) {
+      @if (nowText(); as resting) {
         <li class="now pch-label-large" aria-live="off">
           <span class="dot" aria-hidden="true"></span>
-          {{ nowText() }}
+          {{ resting }}
         </li>
       }
     </ol>
@@ -256,9 +273,31 @@ const LONGEST_REST_SECONDS = 3600;
       display: flex;
       flex: 1;
       flex-direction: column;
+      align-items: flex-start;
       gap: 2px;
       min-width: 0;
       padding-top: 6px;
+    }
+    /* When the exercise started: tap to correct it. */
+    .time {
+      min-height: 24px;
+      margin: -2px -8px;
+      padding: 2px 8px;
+      border: 0;
+      border-radius: 12px;
+      background: none;
+      color: var(--mat-sys-primary);
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .time:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+    }
+    @media (hover: hover) {
+      .time:hover {
+        background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
+      }
     }
     .drop {
       flex: none;
@@ -398,7 +437,9 @@ const LONGEST_REST_SECONDS = 3600;
 export class WorkoutTimeline {
   /** What's open and every change to the workout; its `log` is the one shown. */
   readonly editor = input.required<LogEditor>();
-  /** The time, ticking: a workout under way counts its rest from it. */
+  /** What the list is called, where a page shows more than one workout. */
+  readonly label = input('Exercises, in order');
+  /** The time, ticking: today's timeline counts the rest since the last set from it. */
   readonly now = input<Date>();
 
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
@@ -448,7 +489,7 @@ export class WorkoutTimeline {
     const gaps = new Map<string, string>();
     for (let i = 1; i < timed.length; i++) {
       const seconds = (timed[i].at - timed[i - 1].at) / 1000;
-      if (seconds <= LONGEST_REST_SECONDS) gaps.set(timed[i].key, Fmt.clock(seconds));
+      if (seconds <= LONGEST_GAP_SECONDS) gaps.set(timed[i].key, Fmt.clock(seconds));
     }
     return gaps;
   });
@@ -460,19 +501,17 @@ export class WorkoutTimeline {
     const notes = editor.lastTimes();
     const gaps = this.gaps();
     const entries = this.entries();
+    const log = editor.log();
     const blocks = entries.map((entry): Block => {
       const format = new SetFormat(loggableFromEntry(entry), units);
       const on = view?.exerciseId === entry.exerciseId ? view : null;
-      const first = entry.sets.reduce<Date | null>(
-        (min, s) => (s.at && (!min || s.at < min) ? s.at : min),
-        null,
-      );
+      const first = log ? entryStartIn(log, entry.exerciseId) : null;
       return {
         id: entry.exerciseId,
         name: entry.exerciseName,
         entry,
         time: first ? Fmt.time(first) : null,
-        note: notes.get(entry.exerciseId) ?? (entry.sets.length === 0 ? 'No sets yet' : null),
+        note: notes.get(entry.exerciseId) ?? null,
         rows: entry.sets.map((set, index) => ({
           index,
           number: index + 1,
@@ -484,7 +523,7 @@ export class WorkoutTimeline {
         open: on !== null,
       };
     });
-    // An exercise picked for a finished workout joins it with its first set.
+    // An exercise picked joins the day with its first set.
     if (view && !entries.some((e) => e.exerciseId === view.exerciseId)) {
       blocks.push({
         id: view.exerciseId,
@@ -500,15 +539,15 @@ export class WorkoutTimeline {
     return blocks;
   });
 
-  /** What's happening now: resting since the last set, or about to do the first. */
+  /** Today, within the hour of the last set: how long since. Else nothing. */
   protected readonly nowText = computed(() => {
     const log = this.editor().log();
     const last = log ? lastSetAt(log) : null;
     const now = this.now();
-    if (!last) return 'Ready for your first set';
-    const seconds = now ? (now.getTime() - last.getTime()) / 1000 : -1;
-    return seconds >= 0 && seconds <= LONGEST_REST_SECONDS
+    if (!last || !now || !this.editor().today()) return null;
+    const seconds = (now.getTime() - last.getTime()) / 1000;
+    return seconds >= 0 && seconds <= LONGEST_GAP_SECONDS
       ? `Resting · ${Fmt.clock(seconds)}`
-      : 'Ready for the next set';
+      : null;
   });
 }

@@ -389,6 +389,26 @@ describe('model JSON round trips', () => {
     const one: SharedExercise = shared[0];
     expect(sharedExerciseFromJson(viaJson(sharedExerciseToJson(one)))).toEqual(one);
     expect(loggableFromEntry(log.entries[0])).toEqual(hill);
+
+    // It was last logged when it was last done: a day's log grows through
+    // the day. One that doesn't say was done when the log started.
+    const hour = (h: number) => new Date(now.getTime() + h * 3_600_000);
+    const day = {
+      ...log,
+      sharedWith: ['c1'],
+      entries: [
+        log.entries[0],
+        entryOf({ ...hill, id: 'custom-2' }, { sets: [setLog({ meters: 3000 })], at: hour(1) }),
+        entryOf(
+          { ...hill, id: 'custom-3' },
+          {
+            sets: [setLog({ meters: 1000, at: hour(3) }), setLog({ meters: 1000, at: hour(2) })],
+            at: hour(1),
+          },
+        ),
+      ],
+    };
+    expect(sharedExercisesOf(day).map((e) => e.lastLoggedAt)).toEqual([now, hour(1), hour(3)]);
   });
 
   it('scoring rules', () => {

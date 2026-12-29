@@ -1,15 +1,21 @@
 import {
   addEntry,
   addSet,
+  bankActiveTime,
   elapsedSeconds,
   entryFor,
+  entryStart,
+  entryStartIn,
   entryToJson,
   exerciseLogEntry,
+  lastActivityAt,
   lastSetAt,
+  LONGEST_GAP_SECONDS,
   pauseTimer,
   removeSet,
   replaceSet,
   resumeTimer,
+  retimeEntry,
   setLog,
   setNumbersToJson,
   totalSets,
@@ -151,5 +157,95 @@ describe('a workout, a set at a time', () => {
       seconds: null,
       meters: null,
     });
+  });
+
+  it('times an exercise from when it was added, else from its first timed set', () => {
+    expect(entryStart(squat)).toBeNull();
+    const done = {
+      ...squat,
+      sets: [setLog({ reps: 5, at: t(90) }), setLog({ reps: 5, at: t(60) })],
+    };
+    expect(entryStart(done)).toEqual(t(60));
+    expect(entryStart({ ...done, at: t(30) })).toEqual(t(30));
+    // A log's first exercise that doesn't say started when the log did.
+    expect(entryStartIn(started, 'squat')).toEqual(t(0));
+    expect(entryStartIn(started, 'plank')).toBeNull();
+    expect(entryStartIn(started, 'nope')).toBeNull();
+    expect(entryStartIn(addEntry(empty, { ...plank, at: t(45) }), 'plank')).toEqual(t(45));
+
+    // When an exercise was added is stored only when it says.
+    const log = addEntry(addEntry(empty, { ...squat, at: t(30) }), plank);
+    const [timed, untimed] = log.entries.map(entryToJson);
+    expect(timed['at']).toBe(t(30).toISOString());
+    expect('at' in untimed).toBe(false);
+    expect(workoutLogFromJson(workoutLogToJson(log))).toEqual(log);
+  });
+
+  it('adds up time spent as things are logged, breaks aside', () => {
+    // Nothing timed yet: nothing to count from.
+    expect(bankActiveTime(started, t(600))).toBe(started);
+    let log = addEntry(empty, { ...squat, at: t(0) });
+    expect(lastActivityAt(log)).toEqual(t(0));
+    // From the exercise being added to its first set, then set to set.
+    log = addSet(bankActiveTime(log, t(70)), 'squat', setLog({ reps: 5, at: t(70) }));
+    log = addSet(bankActiveTime(log, t(200)), 'squat', setLog({ reps: 5, at: t(200) }));
+    expect(log.durationSeconds).toBe(200);
+    expect(lastActivityAt(log)).toEqual(t(200));
+    // An exercise added later is the latest thing done.
+    log = addEntry(log, { ...plank, at: t(260) });
+    expect(lastActivityAt(log)).toEqual(t(260));
+    expect(bankActiveTime(log, t(300)).durationSeconds).toBe(240);
+    // An hour is the longest a gap counts; past it is a break. Nor does time run backwards.
+    expect(bankActiveTime(log, t(260 + LONGEST_GAP_SECONDS)).durationSeconds).toBe(
+      200 + LONGEST_GAP_SECONDS,
+    );
+    expect(bankActiveTime(log, t(261 + LONGEST_GAP_SECONDS))).toBe(log);
+    expect(bankActiveTime(log, t(100))).toBe(log);
+  });
+
+  it('moves an exercise to its time on the timeline, and starts the log with its first', () => {
+    const run = exerciseLogEntry({
+      exerciseId: 'run',
+      exerciseName: 'Run',
+      track: 'distance',
+      sets: [],
+    });
+    const at = (...ids: string[]) => ids;
+    const order = (log: { entries: readonly { exerciseId: string }[] }) =>
+      log.entries.map((e) => e.exerciseId);
+    let log = workoutLog({ id: 'l', peachId: 'p', startedAt: t(600) });
+    log = addEntry(log, { ...squat, at: t(600) });
+    log = addEntry(log, { ...plank, at: t(1200) });
+    log = addEntry(log, { ...run, at: t(1800) });
+
+    // Later than the next: it goes after it.
+    const later = retimeEntry(log, 'squat', t(1500));
+    expect(order(later)).toEqual(at('plank', 'squat', 'run'));
+    expect(entryFor(later, 'squat')!.at).toEqual(t(1500));
+    expect(later.startedAt).toEqual(t(1200));
+    // Earlier than the first: it leads, and the log starts with it.
+    const earlier = retimeEntry(log, 'run', t(0));
+    expect(order(earlier)).toEqual(at('run', 'squat', 'plank'));
+    expect(earlier.startedAt).toEqual(t(0));
+    // The same time as another: it keeps its place.
+    expect(order(retimeEntry(log, 'plank', t(600)))).toEqual(at('squat', 'plank', 'run'));
+    // Sets and all else are as they were.
+    const done = addSet(log, 'plank', setLog({ seconds: 45, at: t(1300) }));
+    expect(entryFor(retimeEntry(done, 'plank', t(100)), 'plank')!.sets).toEqual(
+      entryFor(done, 'plank')!.sets,
+    );
+    expect(retimeEntry(log, 'nope', t(0))).toBe(log);
+
+    // Exercises that don't say when they started stay behind the one before
+    // them, and the log doesn't start later for their sake.
+    const old = addEntry(
+      addEntry(addEntry(workoutLog({ id: 'o', peachId: 'p', startedAt: t(600) }), squat), plank),
+      run,
+    );
+    const fixed = retimeEntry(old, 'run', t(900));
+    expect(order(fixed)).toEqual(at('squat', 'plank', 'run'));
+    expect(fixed.startedAt).toEqual(t(600));
+    expect(order(retimeEntry(old, 'squat', t(900)))).toEqual(at('squat', 'plank', 'run'));
+    expect(retimeEntry(old, 'plank', t(300)).startedAt).toEqual(t(300));
   });
 });

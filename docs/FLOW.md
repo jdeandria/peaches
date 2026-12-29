@@ -37,69 +37,60 @@ and `/log` to the Workout tab.
 
 ### Workout `/`
 
-One screen, in one of two states.
+One screen, a day at a time. There is nothing to start or finish: what
+you log is saved, and shared with your Crates, as you log it.
 
-**Nothing under way.** The date under the title, then:
-
-1. **Ready when you are**, with **Start workout**. It opens the exercise
-   picker ("First exercise"); the workout begins when you pick one, so
-   there is never an empty workout to tidy up.
-2. **This week**: workouts, sets and active time so far, as stat tiles.
-3. **Recent**: your last three workouts, each opening its page, and **All
-   workouts** (You → History).
-
-**A workout under way.** The header carries the session clock, **Discard
-workout** (at once, with Undo) and **Finish** (once there's a set). Under
-it, the timeline, and nothing else: every set is entered and changed on
-the timeline, where it sits.
-
-- **The timeline** is the workout in the order you did it: each exercise
+- **The days** run across the top, a strip you scroll sideways, with
+  today picked when the tab opens. Days with something logged carry a
+  dot. Tap a day (or arrow along the strip) to see it; the address keeps
+  it (`/?day=2026-10-09`).
+- **The day**: "Today", "Yesterday" or the date, with what it holds
+  (exercises · sets · minutes), then its timeline. A today with nothing
+  on it asks **What's first?**
+- **The timeline** is the day in the order you did it: each exercise
   with the time it started and what you did last time, then its sets, one
   row each ("5 × 100 kg", "1:30", "5.0 km in 27:30 min") with the rest
-  taken before it. It ends with "now": ready for the first set, or how
-  long you've been resting since the last.
-- **The open set.** One set is open at a time, and it's the next set of
-  the exercise you're on: under that exercise's sets, its numbers on dials
-  (reps × weight, minutes : seconds, distance in time; swipe a dial to
-  turn it, tap it to type, last time's value marked on its rim) and one
-  button, **Log set N**. The dials start from the set before, or from last
-  time's first set, and stay where they are, so repeating a set is one
-  tap. The set becomes a row and the next one opens under it. The page
-  scrolls to keep the open set in view.
+  taken before it. Today, for an hour after your last set, it ends with
+  how long you've been resting.
+- **Add exercise** under the timeline opens the picker (your recent
+  exercises with what you did last time, exercises your crate-mates log,
+  then the whole catalog; a name that matches nothing can be created on
+  the spot). The exercise shows at the end with its first set open, and
+  joins the day when that set is logged; **Close** puts it away instead.
+- **The open set.** One set is open at a time, where it sits: under its
+  exercise's sets, its numbers on dials (reps × weight, minutes : seconds,
+  distance in time; swipe a dial to turn it, tap it to type, last time's
+  value marked on its rim) and one button, **Log set N**. The dials start
+  from the set before, or from last time's first set, and stay where they
+  are, so repeating a set is one tap. The set becomes a row and the next
+  one opens under it. The page scrolls to keep the open set in view. While
+  you're at it (something logged today within the hour), the next set of
+  the exercise you're on is open when you come back to the tab.
+- **Another set of an earlier exercise**: **Add set** under its sets.
 - **Change a set**: tap it. It opens where it is ("Editing set 2"), its
   numbers on the same dials, with **Save set**, **Remove set** and a way
-  out that changes nothing; the next set waits behind **Add set**
-  meanwhile. A changed set keeps the time it was done.
+  out that changes nothing. A changed set keeps the time it was done.
 - **Remove a set**: from the set while it's open, by swiping its row
   left, or with the row's ✕ (mouse and keyboard). At once, with Undo,
-  which puts it back where it was.
-- **Another exercise**: **Add exercise** under the timeline opens the
-  picker (your recent exercises with what you did last time, exercises
-  your crate-mates log, then the whole catalog; a name that matches
-  nothing can be created on the spot). Its first set opens.
-- **Back to an earlier exercise**: **Add set** under its sets opens its
-  next set there instead.
-- **Remove an exercise**, sets and all: the bin beside its name, with Undo.
+  which puts it back where it was. **Remove an exercise**, sets and all:
+  the bin beside its name, with Undo. A day's last set takes the day's
+  log with it, and Undo brings it back.
+- **When an exercise started**: it's timed from when you add it. Tap the
+  time to correct it; the exercise moves to its place on the timeline.
 
-The session clock runs while the Workout tab is open and pauses when you
-leave it, so a workout picked back up hours later hasn't been "going" all
-that time; the workout itself is dated from its first set. A workout under
-way is kept until you finish or discard it: every tab switch, reload or
-day later it's still there.
+Sets logged today are timed, which gives the rests between them and adds
+up the day's active time (the time from one thing logged to the next;
+a gap over an hour is a break and counts for nothing). Any other day is
+logged the same way, to fill in what was missed: its exercises are put at
+the current time of day, there to be corrected, and its sets aren't timed.
 
-**Finish** shares the workout with your Crates (exercises with no sets are
-left out) and opens it as a finished workout.
+### A workout `/log/:id`
 
-### A finished workout `/log/:id`
-
-From Recent on the Workout tab, You → History, or a matchup. Stat tiles
-(session time, sets and the totals that score), what it earned in each
-Crate, then the same timeline. It's still editable the same way: tap a set
-to change it, **Add set**, **Add exercise**, swipe or ✕ to remove, each
-with Undo (a workout keeps at least one set). Sets added afterwards have
-no time of day. **Edit details** (when, how long, notes) and **Delete
-workout** are in the top bar. A crate-mate's workout opens read-only at
-`/crates/:id/logs/:logId`, where its numbers can be disputed.
+From You → History, or a matchup. Stat tiles (session time, sets and the
+totals that score), what it earned in each Crate, then the same timeline,
+editable the same way. **Edit details** (when, how long, notes) and
+**Delete workout** are in the top bar. A crate-mate's workout opens
+read-only at `/crates/:id/logs/:logId`, where its numbers can be disputed.
 
 ### Crates `/crates` → a Crate `/crates/:id`
 
@@ -141,9 +132,8 @@ History | Settings** (kept in `?view=`).
   the same stat tiles a workout's summary uses; workouts per week; and
   records (heaviest lifts, longest run, ride and swim, most reps in a
   set).
-- **History**: every workout, grouped by week, ten at a time, with the one
-  under way (if any) first: it opens on the Workout tab. Tap to open,
-  swipe left to delete with Undo.
+- **History**: every workout, grouped by week, ten at a time. Tap to
+  open, swipe left to delete with Undo.
 - **Settings**: units; **Account**, with **Sign out** (back to the sign-in
   screen; in the demo, Continue with Google signs back in); **App**:
   install, version.
@@ -159,13 +149,12 @@ cannot install (Firefox on desktop).
 
 ## Paths
 
-- **Log a workout**: Workout → Start workout → pick an exercise → Log
-  set, and again → Add exercise → … → Finish.
-- **Fix a set you just logged**: tap it on the timeline → change it → Save
-  set.
-- **Pick a workout back up**: Workout (it's still there).
-- **Fix an old workout**: Workout → Recent (or You → History) → tap it →
-  tap a set.
+- **Log a workout**: Workout → Add exercise → pick one → Log set, and
+  again → Add exercise → … That's all: there is nothing to finish.
+- **Fix a set**: tap it on the timeline → change it → Save set.
+- **Fix when an exercise was**: tap its time → Save.
+- **Fix or fill in another day**: Workout → tap the day on the strip →
+  tap a set, or Add exercise.
 - **Check the score**: Crates → This week → tap the matchup card.
 - **Vote on the rules**: Crates → Season → Rules.
 - **Switch Crates**: Crates → tap the Crate's name.

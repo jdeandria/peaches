@@ -201,6 +201,20 @@ content = headline (body-large). Slots: `[rowLeading]` (avatar/icon),
 </pch-list-card>
 ```
 
+### `pch-day-strip` — `DayStrip`
+
+A strip of days to pick one from, scrolled sideways and bleeding to the
+page's edges: weekday and number, a month's name where it starts, the
+picked day filled. A radio group (arrows, Home and End move along it)
+that keeps the picked day in view. Inputs `from` and `to` (the days it
+runs between; `to` is today), `selected`, `marked` (days that carry a
+dot), `markedText` (what a marked day is said to have: "workout logged"),
+`label`. Output `selectedChange`.
+
+```html
+<pch-day-strip [from]="first()" [to]="today()" [selected]="day()" [marked]="logged()" (selectedChange)="pick($event)" />
+```
+
 ### `pch-swipe-row` — `SwipeRow`
 
 Wrap a list row to make it swipe: inputs `editable` (swipe right, output
@@ -247,29 +261,33 @@ note under a section. Use it rather than an outlined card.
 
 ### Logging a workout (`pages/log/`)
 
-The Workout tab (`pages/session/`) and a finished workout's page
+The Workout tab (`pages/session/`) and a workout's page
 (`pages/log/log.page`) are the same three pieces. There is one timeline
-and sets are entered on it; nothing is docked under the page.
+and sets are entered on it; nothing is docked under the page, and nothing
+is started or finished.
 
-- `pch-workout-timeline` — `WorkoutTimeline`: the workout as a timeline,
-  an exercise per block with its sets as swipe rows (tap to open, swipe
-  or ✕ to remove). The one open set is a `pch-set-editor` in place of its
-  row, or after the rows for a new set; other exercises end with an **Add
-  set** button. It keeps the open set in view and moves focus to it.
-  Inputs `editor` (required: the `LogEditor`, which carries the log, the
-  units and what's open) and `now` (a workout under way ends with
-  "Resting · 1:32").
+- `pch-workout-timeline` — `WorkoutTimeline`: a log as a timeline, an
+  exercise per block with the time it started (a button: tap to correct
+  it) and its sets as swipe rows (tap to open, swipe or ✕ to remove). The
+  one open set is a `pch-set-editor` in place of its row, or after the
+  rows for a new set; other exercises end with an **Add set** button. It
+  keeps the open set in view and moves focus to it. Inputs `editor`
+  (required: the `LogEditor`, which carries the log, the units and what's
+  open), `now` (today's timeline ends with "Resting · 1:32" for an hour
+  after the last set) and `label`.
 - `pch-set-editor` — `SetEditor`: one set, open: its number, last time's
   set, its numbers on `pch-dial`s and its button (**Log set N**, or **Save
-  set** with Remove and Cancel while changing one). Inputs `view`, `busy`,
-  `closable`; outputs `turn`, `commit`, `closed`, `remove`.
+  set** with Remove while changing one), and a way to close it. Inputs
+  `view`, `busy`; outputs `turn`, `commit`, `closed`, `remove`.
 - `LogEditor` (`log-editor.ts`): the state behind them, made in a
-  component with `new LogEditor(logSignal)`. It decides which set is open
-  (`view`: the next set of the exercise being done, or one being
-  changed), holds the numbers on the dials (`turn`), and does the work
+  component with `new LogEditor(logSignal, daySignal?)`. The log may be
+  null (a day with nothing on it yet: its first set makes the log). It
+  decides which set is open (`view`: the next set of an exercise picked,
+  one being changed, or, mid-workout, the next set of the exercise being
+  done), holds the numbers on the dials (`turn`), and does the work
   through `LoggingService` (`commit`, `removeSet`, `removeExercise`,
-  `addExercise`), each removal with an Undo toast. `SetFormat.dials()`
-  says which dials a kind of exercise takes.
+  `addExercise`, `retime`), each removal with an Undo toast.
+  `SetFormat.dials()` says which dials a kind of exercise takes.
 
 ```html
 <pch-workout-timeline [editor]="editor" [now]="tick()" />

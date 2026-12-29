@@ -6,9 +6,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
 
 import { DEMO_PEACH_ID } from '../../../data/demo/demo-seeder';
+import { localDateOfLocal } from '../../../domain/core/local-date';
 import { AppState } from '../../../state/app-state';
 import { isSubmitted, setLog, WorkoutLog } from '../../../domain/models/workout-log';
-import { seededBackend, settle, TestBackend } from '../../../../testing/test-app';
+import { FIXED_NOW, seededBackend, settle, TestBackend } from '../../../../testing/test-app';
 import { LogPage } from './log.page';
 
 @Component({ template: '' })
@@ -152,8 +153,9 @@ describe('LogPage', () => {
     await stable(f);
     const added = (await saved(latest.id)).entries[0].sets;
     expect(added).toHaveLength(next);
-    // Not done live, so not timed.
-    expect(added[next - 1]).toEqual({ ...changed.sets[next - 2], at: undefined });
+    // It's today's, so the set is timed like any logged today.
+    expect(localDateOfLocal(latest.startedAt)).toBe(localDateOfLocal(FIXED_NOW));
+    expect(added[next - 1]).toEqual({ ...changed.sets[next - 2], at: FIXED_NOW });
     // The one after it is open now; Close puts it away.
     expect(which(el)).toBe(`Set ${next + 1}`);
     button(open(el)!, 'Close')!.click();
@@ -242,7 +244,8 @@ describe('LogPage', () => {
     const rucking = log.entries.find((e) => e.exerciseName === 'Rucking')!;
     expect(rucking).toMatchObject({ track: 'reps', takesLoad: true });
     expect(rucking.exerciseId.startsWith('custom-')).toBe(true);
-    expect(rucking.sets).toEqual([setLog({ reps: 20 })]);
+    expect(rucking.sets).toEqual([setLog({ reps: 20, at: FIXED_NOW })]);
+    expect(rucking.at).toEqual(FIXED_NOW);
   });
 
   it('edits when it was and how long it took', async () => {

@@ -344,6 +344,150 @@ export function runLifecycleSuite(
       expect(restored.entries.map((e) => e.exerciseId)).toEqual(['bb-back-squat', 'bw-run']);
     });
 
+    it('a day is logged as it goes: shared from its first set, its time adding up', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const squat = loggableFromEntry(squats(5, 100));
+      const at = (seconds: number) => new Date(now.getTime() + seconds * 1000);
+      const set = (seconds?: number) =>
+        setLog({ reps: 5, loadKg: 100, ...(seconds === undefined ? {} : { at: at(seconds) }) });
+
+      // The exercise was added at 09:00 and its first set done a minute later.
+      const log = await app.loggingService.startDay('a', squat, set(60), now, at(60));
+      expect(isSubmitted(log)).toBe(true);
+      expect(log).toMatchObject({
+        startedAt: now,
+        completedAt: at(60),
+        durationSeconds: 60,
+        sharedWith: [crate.id],
+      });
+      expect(log.entries).toEqual([{ ...squats(5, 100), at: now, sets: [set(60)] }]);
+      // Nothing was started, and nothing is left to finish.
+      expect(await app.loggingService.currentLog('a')).toBeNull();
+      expect((await app.logs.getShared(crate.id, log.id))!.entries).toEqual(log.entries);
+
+      // Each set after it counts the time since the last.
+      const second = await app.loggingService.logSet(log.id, squat, set(240), at(240));
+      expect(second.durationSeconds).toBe(240);
+      // A new exercise is timed from when it was added; the rest before it counts too.
+      const third = await app.loggingService.logSet(
+        log.id,
+        loggableFromEntry(run(5)),
+        { ...run(5).sets[0], at: at(2000) },
+        at(2000),
+        undefined,
+        at(300),
+      );
+      expect(third.entries[1].at).toEqual(at(300));
+      expect(third.durationSeconds).toBe(2000);
+      expect(third.startedAt).toEqual(now);
+      expect((await app.logs.getShared(crate.id, log.id))!.durationSeconds).toBe(2000);
+
+      // A set with no time, or one put back where it was, isn't time spent.
+      const untimed = await app.loggingService.logSet(log.id, squat, set(), at(2100));
+      const putBack = await app.loggingService.logSet(log.id, squat, set(2200), at(2200), 0);
+      expect([untimed.durationSeconds, putBack.durationSeconds]).toEqual([2000, 2000]);
+      expect(putBack.entries[0].sets[0]).toEqual(set(2200));
+      // Over an hour since the last thing logged is a break. After one, an
+      // exercise counts from when it was added.
+      const later = 2200 + 2 * 3600;
+      const afterBreak = await app.loggingService.logSet(log.id, squat, set(later), at(later));
+      expect(afterBreak.durationSeconds).toBe(2000);
+      const plank = loggableFromEntry(
+        exerciseLogEntry({
+          exerciseId: 'bw-plank',
+          exerciseName: 'Plank',
+          track: 'time',
+          sets: [],
+        }),
+      );
+      const again = await app.loggingService.logSet(
+        log.id,
+        plank,
+        setLog({ seconds: 60, at: at(later + 7300) }),
+        at(later + 7300),
+        undefined,
+        at(later + 7200),
+      );
+      expect(again.durationSeconds).toBe(2100);
+
+      // Not from the future, and not what nobody could do.
+      await expect(
+        app.loggingService.startDay('b', squat, set(), at(60), now),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(
+        app.loggingService.startDay('b', squat, setLog({ reps: 5000, loadKg: 100 }), now, now),
+      ).rejects.toBeInstanceOf(DomainError);
+      expect(await app.logs.forPeach('b')).toEqual([]);
+    });
+
+    it('an exercise’s time is corrected, and it takes its place on the timeline', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      const squat = loggableFromEntry(squats(5, 100));
+      const log = await app.loggingService.startDay('a', squat, squats(5, 100).sets[0], now, now);
+      await app.loggingService.logSet(
+        log.id,
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        utc(10, 10, 10),
+        undefined,
+        utc(10, 10, 10),
+      );
+
+      // The run was first thing, in fact.
+      const moved = await app.loggingService.setExerciseTime(
+        log.id,
+        'bw-run',
+        utc(10, 10, 8),
+        utc(10, 10, 11),
+      );
+      expect(moved.entries.map((e) => [e.exerciseId, e.at])).toEqual([
+        ['bw-run', utc(10, 10, 8)],
+        ['bb-back-squat', now],
+      ]);
+      expect(moved.startedAt).toEqual(utc(10, 10, 8));
+      expect(moved.entries[0].sets).toEqual(run(5).sets);
+      const copy = (await app.logs.getShared(crate.id, log.id))!;
+      expect(copy.entries.map((e) => e.exerciseId)).toEqual(['bw-run', 'bb-back-squat']);
+
+      // Not into the future, and only what's in the log.
+      await expect(
+        app.loggingService.setExerciseTime(log.id, 'bw-run', utc(10, 10, 12), utc(10, 10, 11)),
+      ).rejects.toBeInstanceOf(DomainError);
+      await expect(
+        app.loggingService.setExerciseTime(log.id, 'kb-swing', utc(10, 10, 8), utc(10, 10, 11)),
+      ).rejects.toBeInstanceOf(DomainError);
+    });
+
+    it('settles workouts left unfinished: shared as they stand, or dropped when empty', async () => {
+      const crate = await crateWithMembers(['a', 'b']);
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(0);
+
+      // Ten minutes in on Friday, one set done, and never finished.
+      const draft = await app.loggingService.startLog('a', utc(10, 9, 7));
+      await app.loggingService.logSet(
+        draft.id,
+        loggableFromEntry(run(5)),
+        run(5).sets[0],
+        new Date(utc(10, 9, 7).getTime() + 600_000),
+      );
+      await app.loggingService.addExercise(draft.id, loggableFromEntry(squats(5, 100)));
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(1);
+      const settled = (await app.logs.getById(draft.id))!;
+      expect(isSubmitted(settled)).toBe(true);
+      expect(settled.sharedWith).toEqual([crate.id]);
+      // The exercise nothing was logged for doesn't come along.
+      expect(settled.entries.map((e) => e.exerciseId)).toEqual(['bw-run']);
+      // Its clock, left running, stopped with its last set: not a day later.
+      expect(settled).toMatchObject({ startedAt: utc(10, 9, 7), durationSeconds: 600 });
+      expect(await app.logs.getShared(crate.id, draft.id)).not.toBeNull();
+
+      const empty = await app.loggingService.startLog('a', now);
+      await app.loggingService.addExercise(empty.id, loggableFromEntry(run(5)));
+      expect(await app.loggingService.settleDrafts('a', now)).toBe(0);
+      expect(await app.logs.getById(empty.id)).toBeNull();
+      expect(await app.loggingService.currentLog('a')).toBeNull();
+    });
+
     it('deletes a workout with its Crate copies, and puts it back', async () => {
       const one = await crateWithMembers(['a', 'b'], 'One');
       const log = await logSession('a', utc(10, 9, 7), run(5));

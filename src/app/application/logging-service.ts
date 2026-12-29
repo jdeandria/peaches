@@ -5,16 +5,19 @@ import { LoggableExercise } from '../domain/exercises/loggable';
 import {
   addEntry,
   addSet,
+  bankActiveTime,
   elapsedSeconds,
   entryFor,
   entryOf,
   ExerciseLogEntry,
   isSubmitted,
+  lastSetAt,
   pauseTimer,
   removeEntry,
   removeSet,
   replaceSet,
   resumeTimer,
+  retimeEntry,
   SetLog,
   timed,
   totalSets,
@@ -104,9 +107,12 @@ export class LoggingService {
 
   /**
    * Logs a set of an exercise in the workout, adding the exercise if it
-   * isn't there yet. In a workout under way it is timed (`now`), which is
-   * what the timeline shows; added to a finished one, it isn't. With `at`,
-   * the set goes there (putting one back).
+   * isn't there yet (as of `startedAt`, else when the set was logged). A
+   * set that says when it was logged (`set.at`) counts the time since the
+   * last thing logged as time spent working out. With `at`, the set goes
+   * there (putting one back).
+   *
+   * In a draft every set is timed (`now`), and the clock is the draft's.
    *
    * A workout begins with its first set: it then started as long ago as its
    * clock has run, so one set up on Sunday night and done on Monday counts
@@ -118,6 +124,7 @@ export class LoggingService {
     set: SetLog,
     now: Date,
     at?: number,
+    startedAt?: Date,
   ): Promise<WorkoutLog> {
     return this.update(logId, (log) => {
       const entry = entryFor(log, exercise.id);
@@ -127,8 +134,22 @@ export class LoggingService {
       if (entry && entry.sets.length >= MAX_SETS) {
         throw new DomainError(`An exercise holds up to ${MAX_SETS} sets.`);
       }
+      if (isSubmitted(log)) {
+        const holding = entry
+          ? log
+          : addEntry(log, entryOf(exercise, { sets: [], ...started(startedAt ?? set.at) }));
+        return this.checked(
+          // Not timed, or a set being put back where it was: no time was spent on it.
+          addSet(
+            set.at && at === undefined ? spent(log, holding, set.at) : holding,
+            exercise.id,
+            set,
+            at,
+          ),
+          exercise.id,
+        );
+      }
       const holding = entry ? log : addEntry(log, entryOf(exercise, { sets: [] }));
-      if (isSubmitted(log)) return this.checked(addSet(holding, exercise.id, set, at), exercise.id);
       const running = resumeTimer(holding, now);
       const begun =
         totalSets(log) > 0
@@ -139,6 +160,83 @@ export class LoggingService {
             };
       return this.checked(addSet(begun, exercise.id, timed(set, set.at ?? now), at), exercise.id);
     });
+  }
+
+  /**
+   * Logs the first set of a day: starts that day's log with it, shared at
+   * once with the Peach's active Crates. `startedAt` is when the exercise
+   * was begun, which places the log in its day and week.
+   */
+  async startDay(
+    peachId: string,
+    exercise: Omit<LoggableExercise, 'cues'>,
+    set: SetLog,
+    startedAt: Date,
+    now: Date,
+  ): Promise<WorkoutLog> {
+    if (startedAt > now) throw new DomainError('A workout can’t start in the future.');
+    const entry = entryOf(exercise, { sets: [set], at: startedAt });
+    const problem = implausibility(entry);
+    if (problem) throw new DomainError(problem);
+    const begun = workoutLog({
+      id: this.deps.ids.newId(),
+      peachId,
+      startedAt,
+      entries: [{ ...entry, sets: [] }],
+    });
+    const log: WorkoutLog = {
+      // Logged as it happens, the time since the exercise was begun was spent on it.
+      ...(set.at ? bankActiveTime(begun, set.at) : begun),
+      entries: [entry],
+      status: 'submitted',
+      completedAt: now,
+      sharedWith: await this.activeCrateIds(peachId),
+    };
+    await this.deps.logs.saveSubmitted(log);
+    return log;
+  }
+
+  /**
+   * Corrects when an exercise was started. It stays on its day, and can't
+   * be in the future; the exercises are kept in the order of their times.
+   */
+  async setExerciseTime(
+    logId: string,
+    exerciseId: string,
+    at: Date,
+    now: Date,
+  ): Promise<WorkoutLog> {
+    if (Number.isNaN(at.getTime()) || at > now) {
+      throw new DomainError('An exercise can’t start in the future.');
+    }
+    return this.update(logId, (log) => {
+      this.requireEntry(log, exerciseId);
+      return retimeEntry(log, exerciseId, at);
+    });
+  }
+
+  /**
+   * Workouts used to be started and finished. Those a Peach left
+   * unfinished are shared as they stand, empty ones dropped; a clock left
+   * running stops at the last set logged. Returns how many were shared.
+   */
+  async settleDrafts(peachId: string, now: Date): Promise<number> {
+    const drafts = (await this.deps.logs.forPeach(peachId)).filter((l) => !isSubmitted(l));
+    let submitted = 0;
+    for (const draft of drafts) {
+      if (totalSets(draft) === 0) {
+        await this.deps.logs.delete(draft);
+        continue;
+      }
+      const running = draft.timerStartedAt;
+      if (running) {
+        const last = lastSetAt(draft);
+        await this.deps.logs.save(pauseTimer(draft, last && last > running ? last : running));
+      }
+      await this.submit(draft.id, now);
+      submitted++;
+    }
+    return submitted;
   }
 
   /** Changes the numbers of the set at `index` of an exercise. */
@@ -335,4 +433,21 @@ export class LoggingService {
       .map((m) => m.crateId)
       .sort();
   }
+}
+
+/** The `at` of a new entry, as a property only when there is one. */
+function started(at: Date | undefined): { at?: Date } {
+  return at ? { at } : {};
+}
+
+/**
+ * `holding` (the log, with the exercise a set is going to) with the time
+ * up to that set counted: from the last thing logged before it, or, after
+ * a break, from when its exercise was added.
+ */
+function spent(log: WorkoutLog, holding: WorkoutLog, at: Date): WorkoutLog {
+  const carried = bankActiveTime(log, at);
+  return carried === log
+    ? bankActiveTime(holding, at)
+    : { ...holding, durationSeconds: carried.durationSeconds };
 }

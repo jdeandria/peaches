@@ -17,13 +17,14 @@ function nav(page: Page, name: string) {
   return page.getByRole('navigation').getByRole('link', { name });
 }
 
-/** Starts a workout from the idle Workout tab with `search`'s first match as its first exercise. */
-async function startWorkout(page: Page, search: string, match: RegExp): Promise<void> {
-  await page.getByRole('button', { name: 'Start workout' }).click();
+/** Adds an exercise to the day shown: `search`'s first match in the picker. */
+async function addExercise(page: Page, search: string, match: RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Add exercise' }).click();
   const picker = page.getByRole('dialog');
-  await expect(picker.getByRole('heading', { name: 'First exercise' })).toBeVisible();
+  await expect(picker.getByRole('heading', { name: 'Add an exercise' })).toBeVisible();
   await picker.getByRole('searchbox').fill(search);
   await picker.getByRole('button', { name: match }).first().click();
+  await expect(picker).toBeHidden();
 }
 
 /** Types `value` into a dial of the set open on the timeline: tap it, type, Enter. */
@@ -34,36 +35,45 @@ async function dialTo(page: Page, label: string, value: string) {
   await entry.press('Enter');
 }
 
-test('core journey: log a workout a set at a time, finish it, see it score', async ({ page }) => {
+test('core journey: log the day a set at a time, see it score', async ({ page }) => {
   await openApp(page);
   await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Ready when you are' })).toBeVisible();
-  // Nothing to set up first: pick an exercise and the workout is on.
-  await startWorkout(page, 'run', /^Run\b/);
-  await expect(page.getByRole('dialog')).toBeHidden();
-  await expect(page.getByRole('timer', { name: 'Session time' })).toBeVisible();
+  // One screen: the days across the top, today picked, and its timeline.
+  const today = page.getByRole('radio', { name: /^Monday, October 12, today/ });
+  await expect(today).toBeChecked();
+  await expect(today).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   const timeline = page.getByRole('list', { name: 'Exercises, in order' });
-  await expect(timeline.getByRole('heading', { name: 'Run' })).toBeVisible();
-  // Nothing to finish until something's done.
-  await expect(page.getByRole('button', { name: 'Finish' })).toBeDisabled();
+  // What was logged this morning is on it, each exercise with when it started.
+  await expect(timeline.getByRole('heading', { name: 'Goblet Squat' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Goblet Squat, started 7:00 AM: change the time' }),
+  ).toBeVisible();
+  await expect(page.getByText('3 exercises · 9 sets · 60 min')).toBeVisible();
+  // Nothing to start or finish, and nothing open until it's asked for.
+  await expect(page.getByRole('timer')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Start workout|Finish|Discard/ })).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
 
-  // The first set is open on the timeline, under its exercise: its numbers
-  // on the dials, one tap, and it's logged.
+  // Add an exercise and its first set is open on the timeline, under it:
+  // its numbers on the dials, one tap, and it's logged.
+  await addExercise(page, 'run', /^Run\b/);
+  await expect(timeline.getByRole('heading', { name: 'Run' })).toBeVisible();
   const open = timeline.getByRole('group', { name: 'Run, set 1' });
   await expect(open.getByRole('slider')).toHaveCount(2);
   await dialTo(page, 'Distance in km', '5');
   await dialTo(page, 'Time in minutes', '27:30');
   await open.getByRole('button', { name: 'Log set 1' }).click();
   await expect(page.getByRole('button', { name: 'Edit set 1: 5.0 km in 27:30 min' })).toBeVisible();
+  // It's part of the day at once.
+  await expect(page.getByText('4 exercises · 10 sets')).toBeVisible();
+  // The timeline ends with how long since the last set.
+  await expect(
+    page.getByRole('listitem').filter({ hasText: /^\s*Resting · \d+:\d\d\s*$/ }),
+  ).toBeVisible();
 
   // A second exercise, a couple of sets; the numbers carry over.
-  await page.getByRole('button', { name: 'Add exercise' }).click();
-  const picker = page.getByRole('dialog');
-  await picker.getByRole('searchbox').fill('push up');
-  await picker
-    .getByRole('button', { name: /^Push Up\b/ })
-    .first()
-    .click();
+  await addExercise(page, 'push up', /^Push Up\b/);
   await dialTo(page, 'Reps', '12');
   await page.getByRole('button', { name: 'Log set 1' }).click();
   await page.getByRole('button', { name: 'Log set 2' }).click();
@@ -89,17 +99,54 @@ test('core journey: log a workout a set at a time, finish it, see it score', asy
   await page.getByRole('button', { name: 'Edit set 3: 11 reps' }).click();
   await page.getByRole('button', { name: 'Remove set 3', exact: true }).click();
   await expect(page.getByText('Removed set 3 of Push Up.')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Edit set 3/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit set 3: 11 reps' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByText('Workout logged. Nice work.')).toBeVisible();
-  // It opens as a finished workout: the same timeline, still editable.
+  // An exercise is timed from when it was added. The push ups were before
+  // the run, in fact: tap the time, correct it, and they change places.
+  const exercises = timeline.getByRole('heading', { level: 3 });
+  await expect(exercises).toHaveText([
+    'Goblet Squat',
+    'Dumbbell Bench Press',
+    'Forearm Plank',
+    'Run',
+    'Push Up',
+  ]);
+  await page.getByRole('button', { name: 'Push Up, started 9:00 AM: change the time' }).click();
+  const time = page.getByRole('dialog');
+  await expect(time.getByRole('heading', { name: 'Push Up' })).toBeVisible();
+  await time.getByLabel('Started at').fill('08:30');
+  await time.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Push Up, started 8:30 AM: change the time' }),
+  ).toBeVisible();
+  await expect(exercises).toHaveText([
+    'Goblet Squat',
+    'Dumbbell Bench Press',
+    'Forearm Plank',
+    'Push Up',
+    'Run',
+  ]);
+
+  // Any other day is a tap on the strip away, and is logged the same way.
+  await page.getByRole('radio', { name: /^Sunday, October 11/ }).click();
+  await expect(page.getByRole('heading', { name: 'Yesterday' })).toBeVisible();
+  await expect(page.getByText('Sunday, October 11 · Nothing logged')).toBeVisible();
+  await addExercise(page, 'goblet', /^Goblet Squat\b/);
+  await page.getByRole('button', { name: 'Log set 1' }).click();
+  await expect(page.getByText('Sunday, October 11 · 1 exercise · 1 set')).toBeVisible();
+  await expect(
+    page.getByRole('radio', { name: /^Sunday, October 11, workout logged/ }),
+  ).toBeChecked();
+  await today.click();
+  await expect(page.getByText('5 exercises · 12 sets')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit set 2: 11 reps' })).toBeVisible();
+
+  // The day's log is in History with the rest, worth its points.
+  await nav(page, 'You').click();
+  await page.getByRole('radio', { name: 'History' }).click();
+  await page.locator('a[href^="/log/"]').first().click();
   await expect(page.getByRole('heading', { name: 'Mon, Oct 12', level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit set 2: 11 reps' })).toBeVisible();
-  // The Workout tab is ready for the next one, with this one under Recent.
-  await nav(page, 'Workout').click();
-  await expect(page.getByRole('button', { name: 'Start workout' })).toBeVisible();
-  await expect(page.getByText('2 exercises · 3 sets').first()).toBeVisible();
 
   // It counts in this week's matchup.
   await nav(page, 'Crates').click();
@@ -107,7 +154,7 @@ test('core journey: log a workout a set at a time, finish it, see it score', asy
   await page.getByRole('link', { name: /View matchup/ }).click();
   await expect(page.getByRole('heading', { name: 'You vs Cho' })).toBeVisible();
   await expect(page.getByText('Ends in 6 d')).toBeVisible();
-  await expect(page.getByText('2 workouts', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 workout', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Points by category' })).toBeVisible();
 
   // Vote on the Crate's rules.
@@ -122,7 +169,7 @@ test('core journey: log a workout a set at a time, finish it, see it score', asy
 
 test('make up an exercise and log it; crate-mates see it came from you', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.getByRole('button', { name: 'Add exercise' }).click();
   const picker = page.getByRole('dialog');
   await picker.getByRole('searchbox').fill('Rucking');
   await picker.getByRole('button', { name: /Create “Rucking”/ }).click();
@@ -131,40 +178,44 @@ test('make up an exercise and log it; crate-mates see it came from you', async (
   for (let set = 1; set <= 3; set++) {
     await page.getByRole('button', { name: `Log set ${set}` }).click();
   }
-  await page.getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByText('Workout logged. Nice work.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit set 3/ }).last()).toBeVisible();
 
+  // Shared as it's logged: nothing to finish first.
   await nav(page, 'Crates').click();
   await page.getByRole('radio', { name: 'Activity' }).click();
   const rucking = page.locator('.exercises pch-list-row', { hasText: 'Rucking' });
   await expect(rucking).toContainText('From you');
 });
 
-test('a workout under way waits for you, and can be discarded', async ({ page }) => {
-  await openApp(page);
-  await startWorkout(page, 'push up', /^Push Up\b/);
+test('a day’s only set takes the day with it, and Undo brings it back', async ({ page }) => {
+  // The address keeps the day shown.
+  await openApp(page, '/?day=2026-10-11');
+  await expect(page.getByRole('radio', { name: /^Sunday, October 11/ })).toBeChecked();
+  await expect(page.getByText('Sunday, October 11 · Nothing logged')).toBeVisible();
+  await addExercise(page, 'push up', /^Push Up\b/);
+  // Picked, but not done: closing its set leaves the day as it was.
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('Sunday, October 11 · Nothing logged')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Push Up' })).toHaveCount(0);
+
+  await addExercise(page, 'push up', /^Push Up\b/);
   await page.getByRole('button', { name: 'Log set 1' }).click();
-  await expect(page.getByRole('button', { name: /^Edit set 1/ })).toBeVisible();
-  // Resting shows on the timeline until the next set.
-  await expect(
-    page.getByRole('listitem').filter({ hasText: /^\s*Resting · \d+:\d\d\s*$/ }),
-  ).toBeVisible();
+  await expect(page.getByText('Sunday, October 11 · 1 exercise · 1 set')).toBeVisible();
+  // Not logged as it happened: nothing says how long ago.
+  await expect(page.getByRole('listitem').filter({ hasText: /Resting/ })).toHaveCount(0);
 
-  // Elsewhere it's marked in progress, and opens back on the Workout tab.
-  await nav(page, 'You').click();
-  await page.getByRole('radio', { name: 'History' }).click();
-  await page.getByRole('link', { name: /In progress/ }).click();
-  await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Discard workout' }).click();
-  await expect(page.getByRole('button', { name: 'Start workout' })).toBeVisible();
+  await page.getByRole('button', { name: /^Edit set 1/ }).click();
+  await page.getByRole('button', { name: 'Remove set 1', exact: true }).click();
+  await expect(page.getByText('Removed set 1 of Push Up.')).toBeVisible();
+  await expect(page.getByText('Sunday, October 11 · Nothing logged')).toBeVisible();
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible();
+  await expect(page.getByText('Sunday, October 11 · 1 exercise · 1 set')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Edit set 1/ })).toBeVisible();
 });
 
 test('the exercise picker only scrolls up and down', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.getByRole('button', { name: 'Add exercise' }).click();
   const picker = page.getByRole('dialog');
   const results = picker.locator('.results');
   await expect(results.getByRole('button').first()).toBeVisible();
@@ -193,10 +244,11 @@ test('dispute a crate-mate’s numbers and vote on them', async ({ page }) => {
   await expect(page.getByText('Disputed. Your crate-mates can now vote.')).toBeVisible();
 });
 
-test('edit a finished workout: its time, and a set after the fact', async ({ page }) => {
+test('a workout in History: its time, and a set after the fact', async ({ page }) => {
   await openApp(page);
-  // The latest workouts are a tap away from the Workout tab.
-  await page.locator('a[pch-list-row][href^="/log/"]').first().click();
+  await nav(page, 'You').click();
+  await page.getByRole('radio', { name: 'History' }).click();
+  await page.locator('a[href^="/log/"]').first().click();
   await page.getByRole('button', { name: 'Edit details' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Session time').fill('75');
@@ -475,13 +527,16 @@ test('every icon renders as a glyph from the subset font', async ({ page }) => {
     await expect(page.locator('h1').first()).toBeVisible();
     await check(path);
   }
-  // A workout under way: the timeline, its open set, and a set being changed.
+  // The day's timeline with a set open, one being changed, and an exercise's time.
   await page.goto('/');
-  await startWorkout(page, 'push up', /^Push Up\b/);
+  await addExercise(page, 'push up', /^Push Up\b/);
   await page.getByRole('button', { name: 'Log set 1' }).click();
-  await expect(page.getByRole('button', { name: /^Edit set 1/ })).toBeVisible();
-  await check('a workout under way');
-  await page.getByRole('button', { name: /^Edit set 1/ }).click();
+  await expect(page.getByRole('button', { name: 'Log set 2' })).toBeVisible();
+  await check('a set open on the timeline');
+  await page.getByRole('button', { name: /^Edit set 1: \d+ reps/ }).click();
   await expect(page.getByText('Editing set 1')).toBeVisible();
   await check('a set being changed');
+  await page.getByRole('button', { name: /^Push Up, started/ }).click();
+  await expect(page.getByRole('dialog').getByLabel('Started at')).toBeVisible();
+  await check('an exercise’s time');
 });

@@ -27,7 +27,7 @@ catalog and custom exercises score alike:
 | Swim & row | m | 2,000 | metres on `swimRow` entries |
 | Weight moved | kg | 5,000 | Σ reps × load over every set |
 | Reps | reps | 150 | every rep, loaded or not |
-| Active minutes | min | 45 | Σ timed seconds, or the session's time on the clock, whichever is more |
+| Active minutes | min | 45 | Σ timed seconds, or the session time, whichever is more |
 
 An entry's distance kind is copied in when it is logged. For catalog
 exercises it comes from `distanceKindOf` (`exercises/loggable.ts`): only
@@ -37,9 +37,10 @@ category, so they score through reps, weight and time. Exercises a Peach
 makes up while logging choose how they are logged (reps, reps with weight,
 time, or distance of a kind), which decides how they score.
 
-The session clock runs while the Workout tab is open and pauses when it is
-closed or the app is in the background; the Peach can correct it later.
-When each set was logged is kept for the timeline, and doesn't score.
+Session time adds up as sets are logged: the time from one thing logged
+to the next, breaks of over an hour aside (DECISIONS.md #27). The Peach
+can correct it later. When each set was logged, and when each exercise was
+started, are kept for the timeline and don't score.
 
 ## 2. Totals become workout points
 
@@ -110,4 +111,4 @@ Logging is on the honour system, but raw totals make typos decisive, so
 reps, more than 500 kg, more than 6 hours, more distance than one set can
 cover (100 km on foot, 400 km riding, 50 km swimming or rowing, 10 km of
 untracked distance), or an average speed faster than humanly possible for
-that kind of travel. A session's clock is capped at 10 hours.
+that kind of travel. Session time is capped at 10 hours.

@@ -57,6 +57,12 @@ export interface ExerciseLogEntry {
   readonly sets: readonly SetLog[];
   readonly rpe: number | null;
   readonly notes: string | null;
+  /**
+   * When the exercise was added to the day: its time on the timeline,
+   * which the Peach can correct. Absent on entries logged before exercises
+   * were timed; those go by their first timed set.
+   */
+  readonly at?: Date;
 }
 
 export type NewExerciseLogEntry = Pick<ExerciseLogEntry, 'exerciseId' | 'sets'> &
@@ -141,12 +147,15 @@ export type WorkoutLogStatus = (typeof WORKOUT_LOG_STATUSES)[number];
  * in every Crate, each with that Crate's own rules. The Peach can still edit
  * a submitted log, and the shared copies follow.
  *
- * The session times itself: the clock starts when the Peach starts the
- * workout, runs while the Workout tab is open (`timerStartedAt` is set) and
- * pauses when it is not, banking the time in `durationSeconds`.
+ * A Peach logs a day at a time, and a day's log is shared from its first
+ * set: there is nothing to start or finish. `durationSeconds` is the time
+ * spent working out, which adds up as sets are logged (`bankActiveTime`)
+ * and can be corrected.
  *
- * While it is a draft, an exercise the Peach has added but not done a set
- * of yet is an entry with no sets; those are dropped on submit.
+ * Logs made before that (and by bots, and in tests) went through a draft
+ * first: `inProgress`, private, with a clock that ran while the log was
+ * open (`timerStartedAt`), then submitted. A draft may hold an exercise
+ * with no sets yet; those are dropped on submit.
  */
 export interface WorkoutLog {
   readonly id: string;
@@ -300,6 +309,71 @@ export function timed(set: SetLog, at: Date | undefined): SetLog {
   return at ? { reps, loadKg, seconds, meters, at } : { reps, loadKg, seconds, meters };
 }
 
+/** The longest gap that counts as resting, or as time spent on a set. */
+export const LONGEST_GAP_SECONDS = 3600;
+
+/** When an exercise was started: when it was added, else its first timed set. */
+export function entryStart(entry: ExerciseLogEntry): Date | null {
+  if (entry.at) return entry.at;
+  return entry.sets.reduce<Date | null>(
+    (min, s) => (s.at && (!min || s.at < min) ? s.at : min),
+    null,
+  );
+}
+
+/**
+ * When an exercise of a log was started, as the timeline says it. A log's
+ * first exercise that doesn't say (one logged before exercises were timed)
+ * started when the log did.
+ */
+export function entryStartIn(log: WorkoutLog, exerciseId: string): Date | null {
+  const index = log.entries.findIndex((e) => e.exerciseId === exerciseId);
+  if (index < 0) return null;
+  return entryStart(log.entries[index]) ?? (index === 0 ? log.startedAt : null);
+}
+
+/** The latest thing timed in the log: an exercise added, or a set logged. */
+export function lastActivityAt(log: WorkoutLog): Date | null {
+  let latest = lastSetAt(log);
+  for (const e of log.entries) if (e.at && (!latest || e.at > latest)) latest = e.at;
+  return latest;
+}
+
+/**
+ * Counts the time since the last thing logged, up to `now`, as time spent
+ * working out. Nobody starts or stops a clock: the time adds up as sets
+ * are logged. A gap over an hour is a break, and counts for nothing.
+ */
+export function bankActiveTime(log: WorkoutLog, now: Date): WorkoutLog {
+  const last = lastActivityAt(log);
+  if (!last) return log;
+  const gap = Math.floor((now.getTime() - last.getTime()) / 1000);
+  if (gap <= 0 || gap > LONGEST_GAP_SECONDS) return log;
+  return { ...log, durationSeconds: log.durationSeconds + gap };
+}
+
+/**
+ * Moves an exercise to `at` on the timeline. Exercises stay in the order
+ * of their times (one with no time stays behind the one before it), and
+ * the log starts when its first exercise does.
+ */
+export function retimeEntry(log: WorkoutLog, exerciseId: string, at: Date): WorkoutLog {
+  if (!entryFor(log, exerciseId)) return log;
+  const moved = log.entries.map((e) => (e.exerciseId === exerciseId ? { ...e, at } : e));
+  let carried = Number.NEGATIVE_INFINITY;
+  const entries = moved
+    .map((entry, index) => {
+      carried = entryStart(entry)?.getTime() ?? carried;
+      return { entry, index, time: carried };
+    })
+    .sort((a, b) => a.time - b.time || a.index - b.index)
+    .map((x) => x.entry);
+  // With an exercise that doesn't say when it started, the log can only start earlier.
+  const starts = entries.map(entryStart);
+  const first = Math.min(...starts.map((start) => start?.getTime() ?? log.startedAt.getTime()));
+  return { ...log, entries, startedAt: new Date(first) };
+}
+
 /** When the latest set was logged, of those that say; null if none does. */
 export function lastSetAt(log: WorkoutLog): Date | null {
   let latest: Date | null = null;
@@ -354,7 +428,13 @@ export function entryFromJson(json: JsonMap): ExerciseLogEntry {
     sets: mapListFromJson(json['sets']).map(setFromJson),
     rpe: intOrNullFromJson(json['rpe']),
     notes: stringOrNull(json['notes']),
+    ...at(dateTimeOrNullFromJson(json['at'])),
   };
+}
+
+/** The `at` of an entry, as a property only when there is one. */
+function at(when: Date | null): { at?: Date } {
+  return when ? { at: when } : {};
 }
 
 export function entryToJson(e: ExerciseLogEntry): JsonMap {
@@ -369,6 +449,7 @@ export function entryToJson(e: ExerciseLogEntry): JsonMap {
     ),
     rpe: e.rpe,
     notes: e.notes,
+    ...(e.at ? { at: dateTimeToJson(e.at) } : {}),
   };
 }
 

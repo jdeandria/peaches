@@ -1,11 +1,4 @@
-import {
-  booleanAttribute,
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  input,
-  output,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatTooltip } from '@angular/material/tooltip';
 
@@ -21,7 +14,8 @@ import { DialSpec } from './set-format';
  * single tap.
  *
  * On a set already logged it's the same dials with Save in place of Log,
- * and a way to remove the set or leave it alone.
+ * and a way to remove the set. Either can be closed, leaving things as
+ * they were.
  */
 @Component({
   selector: 'pch-set-editor',
@@ -54,17 +48,15 @@ import { DialSpec } from './set-format';
           <span class="material-symbols-rounded" aria-hidden="true">delete</span>
         </button>
       }
-      @if (editing() || closable()) {
-        <button
-          matIconButton
-          type="button"
-          [matTooltip]="editing() ? 'Cancel' : 'Close'"
-          [attr.aria-label]="editing() ? 'Cancel editing' : 'Close'"
-          (click)="closed.emit()"
-        >
-          <span class="material-symbols-rounded" aria-hidden="true">close</span>
-        </button>
-      }
+      <button
+        matIconButton
+        type="button"
+        [matTooltip]="editing() ? 'Cancel' : 'Close'"
+        [attr.aria-label]="editing() ? 'Cancel editing' : 'Close'"
+        (click)="closed.emit()"
+      >
+        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+      </button>
     </div>
     <div class="dials" [class.single]="view().dials.length === 1">
       @for (d of view().dials; track d.key; let first = $first) {
@@ -230,8 +222,6 @@ export class SetEditor {
   readonly view = input.required<EditorView>();
   /** A change is being saved: hold further taps. */
   readonly busy = input(false);
-  /** Offer a close button on a new set too (a finished workout's). */
-  readonly closable = input(false, { transform: booleanAttribute });
 
   /** A dial was turned. */
   readonly turn = output<{ dial: DialSpec; value: number }>();

@@ -19,6 +19,8 @@ export const DEMO_PEACH_ID = 'me';
 const MS_PER_DAY = 86_400_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_MINUTE = 60_000;
+/** How long a seeded exercise takes before the next one starts. */
+const EXERCISE_MINUTES = 8;
 
 /** How each demo Peach likes to train, so the categories they win differ. */
 type Style = 'runner' | 'lifter' | 'mixed' | 'bodyweight' | 'rider';
@@ -201,6 +203,7 @@ export class DemoSeeder {
     });
   }
 
+  /** One session, an exercise after another, each timed from when it started. */
   private async logSession(
     peachId: string,
     exerciseIds: readonly string[],
@@ -211,6 +214,7 @@ export class DemoSeeder {
   ): Promise<void> {
     const { app } = this;
     const log = await app.loggingService.startLog(peachId, at);
+    let started = at;
     for (const id of exerciseIds) {
       const catalogExercise = app.catalog.byId(id);
       const exercise = custom.get(id) ?? (catalogExercise && loggableFromCatalog(catalogExercise));
@@ -225,8 +229,10 @@ export class DemoSeeder {
         entryOf(exercise, {
           sets: plausibleSets(exercise, effort, loadKg),
           rpe: 5 + random.nextInt(5),
+          at: started,
         }),
       );
+      started = new Date(started.getTime() + EXERCISE_MINUTES * MS_PER_MINUTE);
     }
     const minutes = 30 + random.nextInt(4) * 10;
     await app.loggingService.submit(log.id, new Date(at.getTime() + minutes * MS_PER_MINUTE));
