@@ -34,11 +34,11 @@ describe('standard catalog integrity', () => {
     expect(catalog.length).toBeGreaterThanOrEqual(400);
   });
 
-  it('ships the 440 exercises of catalog version 1', () => {
-    expect(catalog.length).toBe(440);
-    expect(STANDARD_EXERCISES.length).toBe(440);
+  it('ships the 469 exercises of catalog version 2', () => {
+    expect(catalog.length).toBe(469);
+    expect(STANDARD_EXERCISES.length).toBe(469);
     expect(catalog.version).toBe(STANDARD_CATALOG_VERSION);
-    expect(STANDARD_CATALOG_VERSION).toBe(1);
+    expect(STANDARD_CATALOG_VERSION).toBe(2);
   });
 
   it('is a shared instance', () => {
@@ -300,6 +300,20 @@ describe('ExerciseCatalog queries', () => {
     expect(catalog.search('deadlifts').map((e) => e.id)).toContain('bb-deadlift');
   });
 
+  it('search reads gym shorthand as the words the catalog uses', () => {
+    const first = (q: string) => catalog.search(q)[0]?.id;
+    expect(first('Incline DB Press')).toBe('db-incline-press');
+    expect(first('Standing Barbell OHP')).toBe('bb-overhead-press');
+    expect(first('Incline DB Flyes')).toBe('db-incline-fly');
+    expect(first('KB swing')).toBe('kb-swing');
+    // An apostrophe doesn't split a word, straight or curly.
+    expect(first("Farmer's Carry")).toBe('db-farmer-carry');
+    expect(first('Farmers carry')).toBe('db-farmer-carry');
+    expect(first('World’s Greatest Stretch')).toBe('mob-worlds-greatest-stretch');
+    expect(searchRank('db press', 'Dumbbell Bench Press')).toBe(2);
+    expect(searchRank('ohp', 'Barbell Overhead Press')).toBe(2);
+  });
+
   it('ranks matches: name prefix, alias prefix, name, alias', () => {
     expect(searchRank('push', 'Push Up')).toBe(0);
     expect(searchRank('air squat', 'Bodyweight Squat', ['Air Squat'])).toBe(1);
@@ -317,7 +331,7 @@ describe('ExerciseCatalog queries', () => {
   it('all returns a copy that cannot corrupt the catalog', () => {
     const all = catalog.all;
     all.length = 0;
-    expect(catalog.all.length).toBe(440);
+    expect(catalog.all.length).toBe(469);
   });
 
   it('a custom catalog only knows its own exercises', () => {
@@ -326,5 +340,136 @@ describe('ExerciseCatalog queries', () => {
     expect(custom.length).toBe(2);
     expect(custom.version).toBe(7);
     expect(custom.byId('bw-burpee')).toBeUndefined();
+  });
+});
+
+/**
+ * Every exercise of a 12-week bodybuilding programme (push/pull/legs,
+ * upper/lower, a body part a day and full body, with its warm-ups and
+ * recovery days), under the name the programme gives it. Each is in the
+ * catalog, and typing that name finds it.
+ */
+describe('a bodybuilding programme, by the names it uses', () => {
+  const catalog = ExerciseCatalog.standard();
+  const PROGRAMME: Readonly<Record<string, readonly string[]>> = {
+    // Chest, shoulders and triceps.
+    'bb-bench-press': ['Barbell Bench Press', 'Flat Barbell Bench Press'],
+    'bb-incline-bench-press': ['Incline Bench Press'],
+    'db-incline-press': ['Incline Dumbbell Press', 'Incline DB Press', 'Incline DB Bench Press'],
+    'db-bench-press': ['Flat DB Press'],
+    'bb-close-grip-bench-press': ['Close-Grip Bench Press'],
+    'mc-chest-press': ['Machine Chest Press'],
+    'plate-weighted-dip': ['Weighted Dips', 'Weighted Chest Dips', 'Weighted Straight Dips'],
+    'bw-dip': ['Triceps Bar Dips'],
+    'bw-deficit-push-up': ['Deficit Push-Ups'],
+    'cb-chest-fly': ['Cable Chest Flyes (Mid)', 'Cable Flyes (Mid-Chest)'],
+    'db-incline-fly': ['Incline DB Flyes'],
+    'bb-overhead-press': ['Standing Barbell OHP', 'Overhead Barbell Press'],
+    'bb-seated-overhead-press': ['Seated Barbell OHP'],
+    'db-shoulder-press': ['Overhead Dumbbell Press'],
+    'db-seated-shoulder-press': ['Seated DB Shoulder Press'],
+    'db-arnold-press': ['Arnold Press (DB)'],
+    'cb-lateral-raise': ['Cable Lateral Raises'],
+    'db-lateral-raise': ['DB Lateral Raises'],
+    'bb-skull-crusher': ['Skull Crushers (EZ Bar)', 'EZ Bar Skull Crushers'],
+    'cb-triceps-pushdown': ['Cable Tricep Pushdowns', 'Rope Triceps Pushdowns'],
+    'cb-single-arm-pushdown': ['Single-Arm Cable Pushdown'],
+    'cb-overhead-triceps-extension': ['Overhead Cable Triceps Extension'],
+    'db-overhead-triceps-extension': ['Overhead DB Triceps Extension'],
+    // Back and biceps.
+    'plate-weighted-pull-up': ['Weighted Pull-Ups'],
+    'plate-weighted-chin-up': ['Weighted Chin-Ups'],
+    'bb-bent-over-row': ['Barbell Bent-Over Row', 'Bent-Over Barbell Row'],
+    'bb-pendlay-row': ['Pendlay Row', 'Barbell Pendlay Row'],
+    'bb-t-bar-row': ['T-Bar Row'],
+    'bb-rear-delt-row': ['Barbell Rear Delt Row'],
+    'db-chest-supported-row': ['Chest-Supported DB Row'],
+    'cb-seated-row': ['Seated Cable Row'],
+    'cb-wide-grip-lat-pulldown': ['Lat Pulldown (Wide Grip)'],
+    'cb-neutral-grip-lat-pulldown': ['Lat Pulldown (Neutral Grip)'],
+    'cb-straight-arm-pulldown': ['Straight-Arm Pulldown', 'Cable Straight-Arm Pulldown'],
+    'cb-face-pull': ['Face Pulls', 'Cable Face Pulls'],
+    'db-rear-delt-fly': ['Rear Delt Flyes (DB)'],
+    'cb-rear-delt-fly': ['Cable Rear Delt Flyes'],
+    'bb-shrug': ['Trap Bar Shrugs', 'Smith Shrugs'],
+    'bb-deadlift': ['Deadlifts (Conventional)', 'Conventional Deadlift'],
+    'bb-rack-pull': ['Rack Pulls (Mid-Shin)'],
+    'mc-back-extension': ['Hyperextensions'],
+    'db-farmer-carry': ['Farmer’s Carry'],
+    'bb-biceps-curl': ['Barbell Curl'],
+    'bb-ez-bar-curl': ['EZ Bar Curl'],
+    'db-hammer-curl': ['Hammer Curls (DB)', 'DB Hammer Curls'],
+    'db-incline-curl': ['Incline DB Curl'],
+    'db-concentration-curl': ['DB Concentration Curl'],
+    'cb-bayesian-curl': ['Bayesian Cable Curl'],
+    'bb-preacher-curl': ['Preacher Curl (EZ Bar)'],
+    'cb-preacher-curl': ['Cable Preacher Curl'],
+    'db-wrist-curl': ['Wrist Curls (Forearms)', 'Wrist Curls'],
+    // Legs and core.
+    'bb-back-squat': ['Barbell Back Squat'],
+    'bb-front-squat': ['Front Squat', 'Barbell Front Squat'],
+    'db-goblet-squat': ['Goblet Squat (DB)'],
+    'mc-leg-press': ['Leg Press'],
+    'mc-single-leg-press': ['Single-Leg Leg Press'],
+    'bw-bulgarian-split-squat': ['Bulgarian Split Squat', 'Bulgarian Split Squats'],
+    'db-walking-lunge': ['Walking Lunges (DB)'],
+    'bb-rdl': ['Romanian Deadlift'],
+    'bb-hip-thrust': ['Barbell Hip Thrust'],
+    'mc-leg-extension': ['Leg Extensions'],
+    'mc-leg-curl': ['Lying Hamstring Curls', 'Leg Curls'],
+    'mc-seated-calf-raise': ['Seated Calf Raises'],
+    'bw-calf-raise': ['Standing Calf Raises'],
+    'bw-hanging-knee-raise': ['Hanging Knee to Chest'],
+    'bw-hanging-leg-raise': ['Hanging Leg Raises'],
+    'plate-weighted-plank': ['Plank with Weight', 'Weighted Plank'],
+    'cb-wood-chop': ['Cable Woodchoppers'],
+    // Warm-ups.
+    'mob-band-dislocate': ['Shoulder Pass Through'],
+    'band-pull-apart': ['Banded Pull Apart'],
+    'bw-dive-bomber-push-up': ['Dive Bomber Push-ups'],
+    'bw-inverted-row': ['Inverted Rows'],
+    'mob-low-lunge-arch': ['Low Lunge Arch'],
+    'mob-worlds-greatest-stretch': ['World’s Greatest Stretch'],
+    'bw-plank-bird-dog': ['Bird Dog Plank Lifts'],
+    'band-row': ['Banded Bent-over Row'],
+    'bw-chin-up': ['Chin-ups'],
+    'bw-pull-up': ['Pull-ups'],
+    'mob-leg-swing': ['Leg Swings'],
+    'bw-glute-bridge': ['Glute Bridge'],
+    'bw-reverse-lunge-front-kick': ['Reverse Lunges to Front Kick'],
+    'mob-deep-squat-rock': ['Deep Squat'],
+    'bw-cossack-squat': ['Archer Squats'],
+    'band-internal-rotation': ['Internal Shoulder Rotation'],
+    'band-external-rotation': ['External Shoulder Rotation'],
+    'bw-standing-iyt-raise': ['Standing Bodyweight IYT Raises'],
+    'db-single-arm-press': ['Single-arm Overhead Press'],
+    // Recovery days.
+    'outdoor-cycling': ['Outdoor Cycling'],
+    'mob-yoga-flow': ['Yoga'],
+  };
+
+  it('finds each exercise first under every name the programme uses', () => {
+    for (const [id, names] of Object.entries(PROGRAMME)) {
+      expect(catalog.byId(id), id).toBeDefined();
+      for (const name of names) expect(catalog.search(name)[0]?.id, name).toBe(id);
+    }
+  });
+
+  it('finds the ones several exercises answer to', () => {
+    const found = (q: string) => catalog.search(q).map((e) => e.id);
+    expect(found('Overhead Press')).toContain('bb-overhead-press');
+    expect(found('Skull Crushers')).toEqual(['bb-skull-crusher', 'db-skull-crusher']);
+    expect(found('Hamstrings Stretch')).toEqual(['str-lying-hamstring', 'str-standing-hamstring']);
+    expect(found('Stationary Bike')).toContain('bike-steady');
+    expect(found('Spin Bike')).toEqual(['bike-steady']);
+  });
+
+  it('logs the weighted ones with their weight', () => {
+    for (const id of ['plate-weighted-dip', 'plate-weighted-pull-up', 'plate-weighted-chin-up']) {
+      expect(catalog.require(id), id).toMatchObject({ measurement: 'loadedReps' });
+      expect(takesLoad(catalog.require(id)), id).toBe(true);
+    }
+    // A hold is logged by its time.
+    expect(catalog.require('plate-weighted-plank').measurement).toBe('duration');
   });
 });

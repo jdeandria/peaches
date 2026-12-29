@@ -23,7 +23,7 @@ Android, iOS and desktop, and updates itself in the background.
 | Area | State |
 | --- | --- |
 | Domain models and JSON | Done, tested |
-| Exercise catalog (440 exercises) | Done, tested |
+| Exercise catalog (469 exercises) | Done, tested |
 | Solo logging: a day at a time, picked on a strip of days, a set at a time on its timeline (add, change and remove sets, correct when an exercise was), shared as it's logged, category scoring, plausibility checks | Done, tested |
 | Weekly round-robin seasons, rules voting, standings | Done, tested |
 | Exercises shared with Crates as they are logged; disputes by majority vote | Done, tested |

@@ -80,9 +80,10 @@ export class ExerciseCatalog {
   }
 
   /**
-   * Search over names and aliases, forgiving of case, hyphens, spacing and
-   * plurals ("push-ups", "pushup" and "Push Up" all match), best matches
-   * first (see {@link searchRank}), then by name.
+   * Search over names and aliases, forgiving of case, hyphens, spacing,
+   * plurals and shorthand ("push-ups", "pushup" and "Push Up" all match,
+   * and "DB" is a dumbbell), best matches first (see {@link searchRank}),
+   * then by name.
    */
   search(query: string): Exercise[] {
     if (!query.trim()) return this.all;
@@ -101,12 +102,29 @@ function singular(word: string): string {
   return word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
 }
 
+/**
+ * How programmes and gym talk shorten things: read as the words the
+ * catalog uses, so "Incline DB Flyes" and "Standing Barbell OHP" are found.
+ */
+const SHORTHAND: Readonly<Record<string, readonly string[]>> = {
+  db: ['dumbbell'],
+  bb: ['barbell'],
+  kb: ['kettlebell'],
+  ohp: ['overhead', 'press'],
+  flye: ['fly'],
+};
+
 function words(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .map(singular);
+  return (
+    text
+      .toLowerCase()
+      // "Farmer's" is one word, "farmers".
+      .replace(/['’]/g, '')
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(singular)
+      .flatMap((word) => SHORTHAND[word] ?? [word])
+  );
 }
 
 /**
